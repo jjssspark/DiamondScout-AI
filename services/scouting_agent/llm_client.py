@@ -1,0 +1,76 @@
+"""Ollama(/api/chat)와 Groq(OpenAI 호환) 도구 호출을 같은 모양으로 감싼다."""
+
+import json
+import os
+from dataclasses import dataclass, field
+
+import requests
+
+OLLAMA_HOST = os.environ.get("OLLAMA_HOST", "http://localhost:11434")
+GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
+GROQ_API_KEY = os.environ.get("GROQ_API_KEY", "")
+
+
+class LLMError(RuntimeError):
+    pass
+
+
+@dataclass
+class ToolCall:
+    id: str
+    name: str
+    args: dict
+
+
+@dataclass
+class LLMReply:
+    text: str
+    tool_calls: list[ToolCall] = field(default_factory=list)
+
+
+class LLMClient:
+    def __init__(self, backend: str, model: str, timeout: float = 25):
+        if backend not in ("ollama", "groq"):
+            raise ValueError(f"지원하지 않는 backend: {backend}")
+        self.backend = backend
+        self.model = model
+        self.timeout = timeout
+
+    def chat(self, messages: list[dict], tools: list[dict] | None = None) -> LLMReply:
+        if self.backend == "groq":
+            if not GROQ_API_KEY:
+                raise LLMError("GROQ_API_KEY가 없음")
+            url = GROQ_URL
+            headers = {"Authorization": f"Bearer {GROQ_API_KEY}"}
+            body = {"model": self.model, "messages": messages, "temperature": 0}
+        else:
+            url = f"{OLLAMA_HOST}/api/chat"
+            headers = None
+            body = {"model": self.model, "messages": messages, "stream": False,
+                    "options": {"temperature": 0}}
+        if tools:
+            body["tools"] = tools
+        try:
+            resp = requests.post(url, json=body, headers=headers, timeout=self.timeout)
+            resp.raise_for_status()
+            payload = resp.json()
+        except (requests.RequestException, ValueError) as exc:
+            raise LLMError(f"{self.backend} 호출 실패: {exc}") from exc
+        return self._parse(payload)
+
+    def _parse(self, payload: dict) -> LLMReply:
+        try:
+            message = payload["choices"][0]["message"] if self.backend == "groq" else payload["message"]
+            text = message.get("content") or ""
+            calls = []
+            for i, raw in enumerate(message.get("tool_calls") or []):
+                fn = raw["function"]
+                args = fn.get("arguments") or {}
+                if isinstance(args, str):  # Groq는 인자를 JSON 문자열로 준다
+                    args = json.loads(args) if args.strip() else {}
+                if not isinstance(args, dict):
+                    raise ValueError("arguments가 객체가 아님")
+                calls.append(ToolCall(raw.get("id") or f"call_{i}", fn["name"], args))
+        except (KeyError, IndexError, TypeError, ValueError, AttributeError) as exc:
+            raise LLMError(f"{self.backend} 응답을 해석하지 못함: {exc}") from exc
+        return LLMReply(text, calls)

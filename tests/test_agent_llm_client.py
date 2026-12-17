@@ -1,0 +1,128 @@
+import pytest
+import requests
+
+from services.scouting_agent.llm_client import LLMClient, LLMError, LLMReply
+from services.scouting_agent.tool_specs import DRILL_TOOL_SPECS, ToolInputError, validate_tool_call
+
+
+class FakeResponse:
+    def __init__(self, payload, status=200):
+        self._payload = payload
+        self.status_code = status
+
+    def raise_for_status(self):
+        if self.status_code >= 400:
+            raise requests.HTTPError(f"{self.status_code}")
+
+    def json(self):
+        return self._payload
+
+
+OLLAMA_REPLY = {"message": {"role": "assistant", "content": "", "tool_calls": [
+    {"function": {"name": "recent_change", "arguments": {}}}]}}
+GROQ_REPLY = {"choices": [{"message": {"role": "assistant", "content": None, "tool_calls": [
+    {"id": "call_1", "type": "function", "function": {"name": "recent_change", "arguments": "{}"}}]}}]}
+
+
+@pytest.fixture
+def fake_post(monkeypatch):
+    sent = {}
+
+    def _post(url, json=None, headers=None, timeout=None):
+        sent.update(url=url, json=json, headers=headers, timeout=timeout)
+        return FakeResponse(GROQ_REPLY if "groq" in url else OLLAMA_REPLY)
+
+    monkeypatch.setattr("services.scouting_agent.llm_client.requests.post", _post)
+    monkeypatch.setattr("services.scouting_agent.llm_client.GROQ_API_KEY", "test-key")
+    return sent
+
+
+@pytest.fixture
+def timeout_post(monkeypatch):
+    def _post(*args, **kwargs):
+        raise requests.Timeout("slow")
+
+    monkeypatch.setattr("services.scouting_agent.llm_client.requests.post", _post)
+
+
+def test_rejects_unknown_tool():
+    with pytest.raises(ToolInputError):
+        validate_tool_call("run_sql", {"q": "select 1"})
+
+
+def test_rejects_three_conditions():
+    with pytest.raises(ToolInputError):
+        validate_tool_call("drill_down", {"batter_stand": "L", "count_group": "first", "runners": "on"})
+
+
+def test_rejects_zero_conditions_and_bad_value():
+    with pytest.raises(ToolInputError):
+        validate_tool_call("drill_down", {})
+    with pytest.raises(ToolInputError):
+        validate_tool_call("drill_down", {"batter_stand": "X"})
+
+
+def test_rejects_unknown_pitch_code_and_extra_args():
+    with pytest.raises(ToolInputError):
+        validate_tool_call("pitch_result", {"pitch_type": "ZZ"})
+    with pytest.raises(ToolInputError):
+        validate_tool_call("recent_change", {"x": 1})
+
+
+def test_accepts_valid_calls():
+    assert validate_tool_call("drill_down", {"batter_stand": "L", "runners": "on"}) == {
+        "batter_stand": "L", "runners": "on"}
+    assert validate_tool_call("sequence_tendency", {"previous_pitch": "SL"}) == {"previous_pitch": "SL"}
+    assert validate_tool_call("recent_change", {}) == {}
+
+
+@pytest.mark.parametrize("backend", ["ollama", "groq"])
+def test_parses_tool_call(backend, fake_post):
+    reply = LLMClient(backend, "m").chat([{"role": "user", "content": "x"}], DRILL_TOOL_SPECS)
+    assert isinstance(reply, LLMReply)
+    assert reply.tool_calls[0].name == "recent_change"
+    assert reply.tool_calls[0].args == {}
+    assert fake_post["json"]["model"] == "m"
+    assert fake_post["json"]["tools"] == DRILL_TOOL_SPECS
+    assert fake_post["json"].get("temperature", fake_post["json"].get("options", {}).get("temperature")) == 0
+
+
+def test_groq_bad_argument_json_becomes_llm_error(monkeypatch, fake_post):
+    bad = {"choices": [{"message": {"tool_calls": [
+        {"id": "c", "function": {"name": "recent_change", "arguments": "{oops"}}]}}]}
+    monkeypatch.setattr("services.scouting_agent.llm_client.requests.post",
+                        lambda *a, **k: FakeResponse(bad))
+    with pytest.raises(LLMError):
+        LLMClient("groq", "m").chat([{"role": "user", "content": "x"}])
+
+
+def test_plain_text_reply_has_no_tool_calls(monkeypatch):
+    monkeypatch.setattr("services.scouting_agent.llm_client.requests.post",
+                        lambda *a, **k: FakeResponse({"message": {"content": "안녕"}}))
+    reply = LLMClient("ollama", "m").chat([{"role": "user", "content": "x"}])
+    assert reply.text == "안녕" and reply.tool_calls == []
+
+
+def test_timeout_becomes_llm_error(timeout_post):
+    with pytest.raises(LLMError):
+        LLMClient("ollama", "m").chat([{"role": "user", "content": "x"}])
+
+
+def test_groq_without_key_is_llm_error(monkeypatch):
+    monkeypatch.setattr("services.scouting_agent.llm_client.GROQ_API_KEY", "")
+    with pytest.raises(LLMError):
+        LLMClient("groq", "m").chat([{"role": "user", "content": "x"}])
+
+
+def test_is_correct_requires_exact_tool_and_args():
+    import sys
+    sys.path.insert(0, "scripts")
+    from eval_tool_selection import is_correct
+    from services.scouting_agent.llm_client import ToolCall
+
+    call = ToolCall("1", "pitch_result", {"pitch_type": "SL"})
+    assert is_correct("pitch_result", {"pitch_type": "SL"}, [call])
+    assert not is_correct("pitch_result", {"pitch_type": "CH"}, [call])
+    assert not is_correct("", {}, [call])
+    assert is_correct("", {}, [])
+    assert not is_correct("recent_change", {}, [])
