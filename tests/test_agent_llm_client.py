@@ -33,7 +33,7 @@ def fake_post(monkeypatch):
         return FakeResponse(GROQ_REPLY if "groq" in url else OLLAMA_REPLY)
 
     monkeypatch.setattr("services.scouting_agent.llm_client.requests.post", _post)
-    monkeypatch.setattr("services.scouting_agent.llm_client.GROQ_API_KEY", "test-key")
+    monkeypatch.setenv("GROQ_API_KEY", "test-key")
     return sent
 
 
@@ -109,7 +109,7 @@ def test_timeout_becomes_llm_error(timeout_post):
 
 
 def test_groq_without_key_is_llm_error(monkeypatch):
-    monkeypatch.setattr("services.scouting_agent.llm_client.GROQ_API_KEY", "")
+    monkeypatch.delenv("GROQ_API_KEY", raising=False)
     with pytest.raises(LLMError):
         LLMClient("groq", "m").chat([{"role": "user", "content": "x"}])
 
@@ -166,3 +166,35 @@ def test_v2_answer_key_shape_and_validity():
             assert validate_tool_call(tool, args) == args
         else:
             assert args == {}
+
+
+def test_groq_key_set_after_import_is_used(monkeypatch, fake_post):
+    monkeypatch.setenv("GROQ_API_KEY", "dummy-late-key")
+    LLMClient("groq", "m").chat([{"role": "user", "content": "x"}])
+    assert fake_post["headers"] == {"Authorization": "Bearer dummy-late-key"}
+
+
+def test_eval_without_groq_key_writes_no_result_file(monkeypatch, tmp_path):
+    import sys
+    sys.path.insert(0, "scripts")
+    import eval_tool_selection as ev
+
+    out = tmp_path / "result.xlsx"
+    monkeypatch.setattr(ev, "RESULT_PATH", out)
+    monkeypatch.setattr(ev, "load_dotenv", lambda: None)
+    monkeypatch.delenv("GROQ_API_KEY", raising=False)
+    monkeypatch.setattr(sys, "argv", ["eval", "--backend", "groq", "--model", "m"])
+    asked = []
+    monkeypatch.setattr(ev, "run_model", lambda *a, **k: asked.append(1))
+    with pytest.raises(SystemExit) as exc:
+        ev.main()
+    assert not out.exists() and not asked
+    assert "GROQ_API_KEY" in str(exc.value)
+
+
+def test_v2_left_batter_ahead_question_names_pitcher_side():
+    from openpyxl import load_workbook
+
+    questions = [r[0] for r in load_workbook("data/eval/tool_selection_questions_v2.xlsx").active.iter_rows(
+        min_row=2, values_only=True)]
+    assert "좌타자를 상대로 투수가 유리한 카운트일 때는 뭘 던져?" in questions

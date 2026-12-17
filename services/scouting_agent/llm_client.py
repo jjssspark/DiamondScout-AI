@@ -8,7 +8,6 @@ import requests
 
 OLLAMA_HOST = os.environ.get("OLLAMA_HOST", "http://localhost:11434")
 GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
-GROQ_API_KEY = os.environ.get("GROQ_API_KEY", "")
 
 
 class LLMError(RuntimeError):
@@ -38,10 +37,11 @@ class LLMClient:
 
     def chat(self, messages: list[dict], tools: list[dict] | None = None) -> LLMReply:
         if self.backend == "groq":
-            if not GROQ_API_KEY:
+            api_key = os.environ.get("GROQ_API_KEY", "")  # import 시점이 아니라 호출 시점에 읽는다
+            if not api_key:
                 raise LLMError("GROQ_API_KEY가 없음")
             url = GROQ_URL
-            headers = {"Authorization": f"Bearer {GROQ_API_KEY}"}
+            headers = {"Authorization": f"Bearer {api_key}"}
             body = {"model": self.model, "messages": messages, "temperature": 0}
         else:
             url = f"{OLLAMA_HOST}/api/chat"

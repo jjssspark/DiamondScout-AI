@@ -5,12 +5,14 @@
 """
 
 import argparse
+import os
 import json
 import statistics
 import sys
 import time
 from pathlib import Path
 
+from dotenv import load_dotenv
 from openpyxl import Workbook, load_workbook
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -116,6 +118,10 @@ def main() -> None:
     parser.add_argument("--backend", choices=["ollama", "groq"], required=True)
     parser.add_argument("--model", required=True)
     args = parser.parse_args()
+    load_dotenv()
+    if args.backend == "groq" and not os.environ.get("GROQ_API_KEY"):
+        # 키 없이 돌리면 전부 오류로 0% 파일이 남아 게이트 실패로 오해된다
+        sys.exit("GROQ_API_KEY가 없어 시험을 시작하지 않음 (.env 또는 환경변수에 설정)")
     rows, warmup = run_model(args.backend, args.model, load_questions())
     save_results(f"{args.backend}:{args.model}", rows, warmup)
     correct = sum(r[6] for r in rows)
