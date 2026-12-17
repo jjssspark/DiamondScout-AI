@@ -10,7 +10,7 @@ import time
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 
-from services.scouting_agent.evidence import MIN_N, Evidence
+from services.scouting_agent.evidence import MIN_N, SOLID_N, Evidence
 from services.scouting_agent.llm_client import LLMClient, LLMError, LLMRateLimitError, LLMReply, LLMToolCallError, ToolCall
 from services.scouting_agent.pitch_log import PitchLog
 from services.scouting_agent.report import (
@@ -25,6 +25,7 @@ logger = logging.getLogger(__name__)
 MAX_DRILLS = 5
 MAX_WRITES = 2  # 처음 한 번 + 다시 쓰기 한 번
 TIME_LIMIT_SECONDS = 60
+MIN_WAIT_SECONDS = 1
 MAX_REFERENCE_FINDINGS = 4
 FINDINGS_PER_DRILL = 4  # 무료 한도의 분당 토큰이 적어서 조사 하나에 몇 줄만 보낸다
 
@@ -48,6 +49,7 @@ JSON 하나만 답해라:
 - [참고] 표시가 있는 결과는 "{REFERENCE}"에만 쓰고, 표본이 작다고 밝힌다.
 - "조심할 공"에는 헛스윙 비율이 높은 공과 2스트라이크에 많이 던지는 공을 쓴다.
 - 다른 섹션은 각각 4문장 이하로 중요한 것만 쓴다. 쓸 것이 없으면 빈 목록으로 둔다.
+- 문장마다 그 결과의 구종 이름과 상황(초구, 2스트라이크, 좌타자 상대 등)을 결과에 적힌 말 그대로 쓴다. 다른 구종이나 상황을 섞지 않는다.
 - 숫자는 결과에 있는 것을 그대로 쓴다. 새로 계산하거나 범위, 배수, 글자(절반, 두 배)로 쓰지 않는다.
 - 문장마다 그 숫자가 나온 결과의 번호를 evidence_ids에 넣는다. 문장 안에는 번호를 쓰지 않는다.
 - 높다와 낮다를 뒤집지 않는다. 이닝은 1~3회처럼 쓴다.
@@ -105,15 +107,17 @@ class ScoutingAgent:
     def _chat(self, system: str, user: str, deadline: float, tools: list[dict] | None = None) -> LLMReply:
         messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
         while True:
-            if self._clock() > deadline:
+            left = deadline - self._clock()
+            if left <= 0:
                 raise LLMError("시간 제한을 넘음")
             try:
-                return self._llm.chat(messages, tools)
+                return self._llm.chat(messages, tools, timeout=left)
             except LLMRateLimitError as exc:
                 # 분당 한도는 몇 초면 풀리지만 하루 한도는 안 풀리므로, 제한 시간 안일 때만 기다린다
-                if self._clock() + exc.retry_after > deadline:
+                wait = max(exc.retry_after, MIN_WAIT_SECONDS)
+                if self._clock() + wait > deadline:
                     raise
-                self._sleep(exc.retry_after)
+                self._sleep(wait)
 
     def _investigate(self, tools: ScoutingTools, base: list[Evidence], total: int,
                      deadline: float) -> Iterator[_Drill]:
@@ -202,7 +206,7 @@ def _findings(base: list[Evidence], drills: list[_Drill], total: int) -> str:
     lines = [f"이 투수의 투구 {total}구를 분석한 결과"]
     seen = set()
     for name, sentences in build_basic_report(base, total).sections.items():
-        if name == REFERENCE:
+        if name == REFERENCE and total >= SOLID_N:
             sentences = sentences[:MAX_REFERENCE_FINDINGS]
         fresh = [s for s in sentences if s.evidence_ids not in seen]
         seen |= {s.evidence_ids for s in fresh}

@@ -35,7 +35,7 @@ class FakeLLM:
         self.prompts = []
         self.tools = []
 
-    def chat(self, messages, tools=None):
+    def chat(self, messages, tools=None, timeout=None):
         self.calls += 1
         self.tool_rounds += bool(tools)
         self.tools.append(tools)

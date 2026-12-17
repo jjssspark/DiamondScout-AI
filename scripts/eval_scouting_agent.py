@@ -44,6 +44,7 @@ AGENT_CACHE = LOG_DIR / "agent_reports.json"
 RESULT_PATH = ROOT / "output" / "metrics" / "agent_eval.xlsx"
 BLIND_DIR = ROOT / "output" / "agent_eval"
 RESULT_COLUMNS = ["KEPT", "REVERSED", "UNKNOWN"]
+NOT_CHECKED = "NOT_CHECKED"
 
 
 # ---- 준비 ----
@@ -115,8 +116,12 @@ def persistence(e: Evidence, later: ScoutingTools, log: PitchLog) -> str:
 
 
 def comparable(items: list[Evidence]) -> list[Evidence]:
-    # 최근 변화는 "그 시점의 최근"이라 나중 기록으로 다시 볼 수 없다
-    return [e for e in items if e.diff and e.tool != "recent_change"]
+    """좌타자와 우타자 비교는 같은 내용을 뒤집은 것이라 구종마다 한 번만 센다."""
+    once = {}
+    for e in items:
+        if e.diff and e.tool != "recent_change":  # 최근 변화는 "그 시점의 최근"이라 나중 기록으로 다시 볼 수 없다
+            once.setdefault(e.pitch_type if e.tool == "platoon_split" else e.id, e)
+    return list(once.values())
 
 
 def glance_evidence(report: Report) -> list[Evidence]:
@@ -126,7 +131,8 @@ def glance_evidence(report: Report) -> list[Evidence]:
 
 def count_kept(items: list[Evidence], later: ScoutingTools, log: PitchLog) -> dict[str, int]:
     results = [persistence(e, later, log) for e in comparable(items)]
-    return {name: results.count(name) for name in RESULT_COLUMNS}
+    return ({name: results.count(name) for name in RESULT_COLUMNS}
+            | {NOT_CHECKED: sum(e.tool == "recent_change" and bool(e.diff) for e in items)})
 
 
 # ---- C 방식 (무료 한도 때문에 이어서 실행) ----
@@ -149,10 +155,10 @@ class QuotaWatch:
         self.daily_limit = False
         self.calls = 0
 
-    def chat(self, messages, tools=None):
+    def chat(self, messages, tools=None, timeout=None):
         self.calls += 1
         try:
-            return self._llm.chat(messages, tools)
+            return self._llm.chat(messages, tools, timeout)
         except LLMRateLimitError as exc:
             self.daily_limit |= exc.retry_after > 60
             raise
@@ -192,11 +198,12 @@ def result_row(method: str, group: str, pitcher: str, report: Report, seconds: f
 def write_sheet(wb: Workbook, title: str, rows: list[dict]) -> None:
     sheet = wb.create_sheet(title)
     if rows:
-        sheet.append(list(rows[0]))
+        columns = list(dict.fromkeys(name for row in rows for name in row))
+        sheet.append(columns)
         for cell in sheet[1]:
             cell.font = Font(bold=True)
         for row in rows:
-            sheet.append(list(row.values()))
+            sheet.append([row.get(name) for name in columns])
 
 
 def kept_rate(rows: list[dict]) -> str:
@@ -272,7 +279,7 @@ def main() -> None:
             small, _, _ = run_report(basic, save_log(before.tail(size), f"{pitcher}_{size}"), pitcher)
             keys = [e for e in small.evidence if e.level == "key"]
             small_rows.append({"size": size, "pitcher": pitcher, "number_errors": len(find_number_errors(small)),
-                               "key": len(keys), **count_kept(keys, *later[pitcher])})
+                               "key": len(comparable(keys)), **count_kept(keys, *later[pitcher])})
 
     cache = run_agent_reports(logs) if args.agent else {}
     groups = dict(zip(roster["pitcher"], roster["group"]))

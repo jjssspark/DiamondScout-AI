@@ -15,6 +15,12 @@ def ev(id, tool="count_tendency", condition="count_group=two_strikes", metric="p
     return Evidence(id, tool, condition, metric, pitch_type, value, n, baseline, diff, None, None, level)
 
 
+def value_errors(report):
+    """구종과 상황 검사(test_review_fixes.py)를 빼고 숫자와 근거 규칙만 본다."""
+    subject = ("근거에 없는 구종", "근거의 구종", "근거의 상황", "근거에 없는 상황")
+    return [e for e in find_number_errors(report) if not e.startswith(subject)]
+
+
 def report_of(evidence, section, text, ids):
     return Report({section: [Sentence(text, tuple(ids))]}, evidence, "agent", "")
 
@@ -270,7 +276,7 @@ def test_wrong_number_is_caught(report_with):
     "3~5회와 7회 이후, 2볼 1스트라이크, 3-2 카운트는 세지 않음",
 ])
 def test_correct_number_passes(report_with, text):
-    assert find_number_errors(report_with(text, ["E1"])) == []
+    assert value_errors(report_with(text, ["E1"])) == []
 
 
 def test_number_without_evidence_is_caught(report_with):
@@ -286,13 +292,13 @@ def test_unit_must_match_the_number(report_with):
 
 def test_thousands_comma_is_read_correctly():
     big = [ev("E1", n=1200, value=0.8, baseline=0.2, diff=0.6)]
-    assert find_number_errors(report_of(big, GLANCE, "1,200구 중 80%입니다.", ["E1"])) == []
-    assert find_number_errors(report_of(big, GLANCE, "1,300구 중 80%입니다.", ["E1"]))
+    assert value_errors(report_of(big, GLANCE, "1,200구 중 80%입니다.", ["E1"])) == []
+    assert value_errors(report_of(big, GLANCE, "1,300구 중 80%입니다.", ["E1"]))
 
 
 def test_tolerance_whole_and_one_decimal():
     e = [ev("E1", value=0.8049, baseline=0.2, diff=0.6049, n=120)]
-    check = lambda text: find_number_errors(report_of(e, GLANCE, text, ["E1"]))  # noqa: E731
+    check = lambda text: value_errors(report_of(e, GLANCE, text, ["E1"]))  # noqa: E731
     assert check("80%입니다.") == []        # 정수는 0.5 안
     assert check("80.5%입니다.") == []      # 80.49에 0.05 안
     assert check("81%입니다.")              # 0.5 밖
@@ -302,30 +308,30 @@ def test_tolerance_whole_and_one_decimal():
 
 def test_whole_number_boundary_is_not_lost_to_float_error():
     e = [ev("E1", value=0.285, baseline=0.1, diff=0.185, n=100)]  # 28.499999999999996
-    assert find_number_errors(report_of(e, GLANCE, "29%입니다.", ["E1"])) == []
+    assert value_errors(report_of(e, GLANCE, "29%입니다.", ["E1"])) == []
 
 
 def test_speed_unit(report_with):
     speed = [ev("E1", tool="pitch_mix", condition="all", metric="speed_kmh", value=143.2, baseline=None,
                 diff=None, level="normal", n=200)]
-    assert find_number_errors(report_of(speed, MIX, "평균 구속 143.2km/h입니다.", ["E1"])) == []
-    assert find_number_errors(report_of(speed, MIX, "평균 구속 150km/h입니다.", ["E1"]))
-    assert find_number_errors(report_of(speed, MIX, "평균 구속 143%입니다.", ["E1"]))
+    assert value_errors(report_of(speed, MIX, "평균 구속 143.2km/h입니다.", ["E1"])) == []
+    assert value_errors(report_of(speed, MIX, "평균 구속 150km/h입니다.", ["E1"]))
+    assert value_errors(report_of(speed, MIX, "평균 구속 143%입니다.", ["E1"]))
 
 
 def test_days_only_with_recent_change():
     recent = [ev("E1", tool="recent_change", condition="period=recent")]
     plain = [ev("E1")]
     text = "마지막 등판일 기준 최근 30일에는 80%입니다."
-    assert find_number_errors(report_of(recent, GLANCE, text, ["E1"])) == []
-    assert find_number_errors(report_of(plain, GLANCE, text, ["E1"]))
-    assert find_number_errors(report_of(recent, GLANCE, text.replace("30일", "20일"), ["E1"]))
+    assert value_errors(report_of(recent, GLANCE, text, ["E1"])) == []
+    assert value_errors(report_of(plain, GLANCE, text, ["E1"]))
+    assert value_errors(report_of(recent, GLANCE, text.replace("30일", "20일"), ["E1"]))
 
 
 def test_course_number_only_when_cited_zone_matches():
     zone = [ev("E1", tool="zone_tendency", condition="zone=3", metric="zone_share")]
-    assert find_number_errors(report_of(zone, GLANCE, "3번 코스 비율이 80%입니다.", ["E1"])) == []
-    assert find_number_errors(report_of(zone, GLANCE, "4번 코스 비율이 80%입니다.", ["E1"]))
+    assert value_errors(report_of(zone, GLANCE, "3번 코스 비율이 80%입니다.", ["E1"])) == []
+    assert value_errors(report_of(zone, GLANCE, "4번 코스 비율이 80%입니다.", ["E1"]))
 
 
 def test_unknown_unit_or_bare_number_is_error(report_with):
@@ -341,14 +347,14 @@ def test_unknown_id_and_excluded_evidence_are_errors(report_with):
 
 def test_reference_outside_reference_section_is_error():
     ref = [ev("E1", level="reference", n=60)]
-    assert find_number_errors(report_of(ref, MIX, "슬라이더입니다.", ["E1"]))
-    assert find_number_errors(report_of(ref, REF, "슬라이더입니다.", ["E1"])) == []
+    assert value_errors(report_of(ref, MIX, "슬라이더입니다.", ["E1"]))
+    assert value_errors(report_of(ref, REF, "슬라이더입니다.", ["E1"])) == []
 
 
 def test_non_key_in_glance_is_error():
     normal = [ev("E1", level="normal")]
-    assert find_number_errors(report_of(normal, GLANCE, "슬라이더입니다.", ["E1"]))
-    assert find_number_errors(report_of(normal, COUNT, "슬라이더입니다.", ["E1"])) == []
+    assert value_errors(report_of(normal, GLANCE, "슬라이더입니다.", ["E1"]))
+    assert value_errors(report_of(normal, COUNT, "슬라이더입니다.", ["E1"])) == []
 
 
 def test_unknown_section_and_too_many_glance_sentences(report_with):
@@ -360,8 +366,8 @@ def test_unknown_section_and_too_many_glance_sentences(report_with):
 
 def test_one_cited_valid_evidence_is_enough_but_numbers_come_from_cited_only():
     e1, e2 = ev("E1"), ev("E2", value=0.5, n=50, baseline=0.1, diff=0.4)
-    assert find_number_errors(report_of([e1, e2], GLANCE, "50%입니다.", ["E1"]))
-    assert find_number_errors(report_of([e1, e2], GLANCE, "50%입니다.", ["E1", "E2"])) == []
+    assert value_errors(report_of([e1, e2], GLANCE, "50%입니다.", ["E1"]))
+    assert value_errors(report_of([e1, e2], GLANCE, "50%입니다.", ["E1", "E2"])) == []
 
 
 @pytest.mark.parametrize("text", [
@@ -380,7 +386,7 @@ def test_ranges_and_out_of_bounds_numbers_are_errors(report_with, text):
     "2-1 카운트에서 80%입니다.", "0-2 카운트이면 80%입니다.", "20회까지 80%입니다.", "1스트라이크 이상이면 80%입니다.",
 ])
 def test_baseball_numbers_still_pass(report_with, text):
-    assert find_number_errors(report_with(text, ["E1"])) == []
+    assert value_errors(report_with(text, ["E1"])) == []
 
 
 @pytest.mark.parametrize("text", [
@@ -409,14 +415,14 @@ def test_native_korean_number_words_are_errors(report_with, text):
     "한가운데로 던집니다.", "반대로 던집니다.", "열세인 카운트입니다.",
 ])
 def test_ordinary_words_pass(report_with, text):
-    assert find_number_errors(report_with(text, ["E1"])) == []
+    assert value_errors(report_with(text, ["E1"])) == []
 
 
 def test_comma_before_one_digit_is_a_decimal_comma_not_a_thousands_comma(report_with):
-    assert find_number_errors(report_with("120,0구입니다.", ["E1"])) == []   # 120.0으로 읽고 n=120이 참
+    assert value_errors(report_with("120,0구입니다.", ["E1"])) == []   # 120.0으로 읽고 n=120이 참
     big = [ev("E1", n=1200)]
-    assert find_number_errors(report_of(big, GLANCE, "120,0구입니다.", ["E1"]))  # 120.0은 1200이 아님
-    assert find_number_errors(report_with("1,2,3구입니다.", ["E1"]))
+    assert value_errors(report_of(big, GLANCE, "120,0구입니다.", ["E1"]))  # 120.0은 1200이 아님
+    assert value_errors(report_with("1,2,3구입니다.", ["E1"]))
 
 
 # ---- 처음부터 끝까지 ----

@@ -1,6 +1,7 @@
 """Ollama(/api/chat)와 Groq(OpenAI 호환) 도구 호출을 같은 모양으로 감싼다."""
 
 import json
+import math
 import os
 from dataclasses import dataclass, field
 
@@ -48,9 +49,9 @@ class LLMClient:
         self.model = model
         self.timeout = timeout
 
-    def chat(self, messages: list[dict], tools: list[dict] | None = None) -> LLMReply:
+    def chat(self, messages: list[dict], tools: list[dict] | None = None, timeout: float | None = None) -> LLMReply:
         if self.backend == "groq":
-            api_key = os.environ.get("GROQ_API_KEY", "")  # import 시점이 아니라 호출 시점에 읽는다
+            api_key = os.environ.get("GROQ_API_KEY", "").strip()  # import 시점이 아니라 호출 시점에 읽는다
             if not api_key:
                 raise LLMError("GROQ_API_KEY가 없음")
             url = GROQ_URL
@@ -66,7 +67,7 @@ class LLMClient:
         if tools:
             body["tools"] = tools
         try:
-            resp = requests.post(url, json=body, headers=headers, timeout=self.timeout)
+            resp = requests.post(url, json=body, headers=headers, timeout=min(timeout or self.timeout, self.timeout))
             if resp.status_code == 429:
                 _raise_rate_limit(self.backend, resp.headers.get("retry-after", ""))
             if resp.status_code == 400 and _is_tool_call_error(resp):
@@ -74,7 +75,9 @@ class LLMClient:
             resp.raise_for_status()
             payload = resp.json()
         except (requests.RequestException, ValueError) as exc:
-            raise LLMError(f"{self.backend} 호출 실패: {exc}") from exc
+            # 예외 문구에는 요청 헤더(키)가 섞일 수 있어 종류와 상태 코드만 남긴다
+            status = getattr(getattr(exc, "response", None), "status_code", "")
+            raise LLMError(f"{self.backend} 호출 실패: {type(exc).__name__} {status}".rstrip()) from None
         return self._parse(payload)
 
     def _parse(self, payload: dict) -> LLMReply:
@@ -97,7 +100,7 @@ class LLMClient:
 
 def groq_from_env() -> LLMClient | None:
     """키가 없으면 None. 그러면 에이전트는 LLM 없이 기본 리포트를 낸다."""
-    return LLMClient("groq", AGENT_MODEL) if os.environ.get("GROQ_API_KEY") else None
+    return LLMClient("groq", AGENT_MODEL) if os.environ.get("GROQ_API_KEY", "").strip() else None
 
 
 def _raise_rate_limit(backend: str, retry_after: str) -> None:
@@ -106,6 +109,8 @@ def _raise_rate_limit(backend: str, retry_after: str) -> None:
         seconds = float(retry_after)
     except ValueError:  # 초가 아니라 날짜로 오거나 아예 없을 수 있다
         raise LLMError(message) from None
+    if not math.isfinite(seconds) or seconds < 0:
+        raise LLMError(message)
     raise LLMRateLimitError(message, seconds)
 
 

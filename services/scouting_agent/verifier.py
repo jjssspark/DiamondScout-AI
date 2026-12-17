@@ -1,4 +1,6 @@
-"""리포트 문장의 숫자를 근거와 맞춰 본다. 하나라도 틀리면 그 리포트는 쓰지 않는다.
+"""리포트 문장의 숫자, 구종, 상황을 근거와 맞춰 본다. 하나라도 틀리면 그 리포트는 쓰지 않는다.
+
+한 문장이 근거를 여러 개 쓰면 숫자끼리 서로 바뀐 것까지는 잡지 못한다. 숫자가 없는 주장도 검사하지 않는다.
 
 오류 메시지는 LLM에게 다시 쓰라고 돌려주므로 짧게 쓰고 문제의 문장을 그대로 넣는다.
 """
@@ -39,6 +41,26 @@ NUMBER = re.compile(r"(\d+(?:,\d+)*(?:\.\d+)?)\s?(%p|%|km/h|구(?![종속간])|�
 THOUSANDS = re.compile(r"\d{1,3}(?:,\d{3})+(?:\.\d+)?")
 DECIMAL_COMMA = re.compile(r"\d+,\d+")
 
+PITCH_WORDS = {
+    "포심 패스트볼": "FF", "포심": "FF", "직구": "FF", "속구": "FF", "투심 패스트볼": "SI", "투심": "SI", "싱커": "SI",
+    "패스트볼": "FF", "슬라이더": "SL", "체인지업": "CH", "스위퍼": "ST", "커터": "FC", "너클커브": "KC", "커브": "CU",
+    "스플리터": "FS", "슬러브": "SV", "기타 구종": "OTHER"}
+# 긴 이름부터 찾아야 너클커브를 커브로 읽지 않는다
+PITCH_NAME = re.compile("|".join(sorted(PITCH_WORDS, key=len, reverse=True)))
+SITUATION_WORDS = {key: re.compile(pattern) for key, pattern in {
+    ("count_group", "first"): r"초구",
+    ("count_group", "ahead"): r"(?<!불)유리[한할]",
+    ("count_group", "behind"): r"불리[한할]",
+    ("count_group", "even"): r"같은 카운트|동률",
+    ("count_group", "two_strikes"): r"(?:2|투)\s?스트라이크",
+    ("batter_stand", "L"): r"좌타", ("batter_stand", "R"): r"우타",
+    ("runners", "on"): r"주자[가는]?\s?있", ("runners", "empty"): r"주자[가는]?\s?없",
+    ("inning_group", "1-3"): r"1\s?~\s?3\s?회", ("inning_group", "4-6"): r"4\s?~\s?6\s?회",
+    ("inning_group", "7+"): r"7\s?회",
+    ("period", "recent"): r"최근", ("zone", "0"): r"존 밖",
+}.items()}
+COMPARISON = re.compile(r"보다[^.]{0,10}?(높|많|낮|적)")
+
 
 def find_number_errors(report: Report) -> list[str]:
     by_id = {e.id: e for e in report.evidence}
@@ -66,7 +88,9 @@ def _sentence_errors(section: str, sentence: Sentence, by_id: dict[str, Evidence
             errors.append(f"{problem}: {quote}")
         else:
             cited.append(by_id[eid])
-    return errors + _number_errors(sentence.text, cited)
+    if not sentence.text.strip():
+        return errors + ["빈 문장"]
+    return errors + _subject_errors(sentence.text, cited) + _number_errors(sentence.text, cited)
 
 
 def _evidence_problem(section: str, e: Evidence | None, eid: str) -> str | None:
@@ -79,6 +103,37 @@ def _evidence_problem(section: str, e: Evidence | None, eid: str) -> str | None:
     if section == GLANCE and e.level != "key":
         return f"핵심이 아닌 근거 {eid}는 '{GLANCE}'에 쓸 수 없음"
     return None
+
+
+# ---- 구종, 상황, 높고 낮음 ----
+
+def _conditions(e: Evidence) -> dict[str, str]:
+    return dict(part.split("=", 1) for part in e.condition.split("&") if "=" in part)
+
+
+def _subject_errors(text: str, cited: list[Evidence]) -> list[str]:
+    quote = f'"{text}"'
+    conditions = [_conditions(e) for e in cited]
+    known = {e.pitch_type for e in cited} | {c["previous_pitch"] for c in conditions if "previous_pitch" in c}
+    named = {PITCH_WORDS[word] for word in PITCH_NAME.findall(text)}
+    errors = []
+    if named - known:
+        errors.append(f"근거에 없는 구종을 씀: {quote}")
+    if known - named:
+        errors.append(f"근거의 구종 이름이 빠짐: {quote}")
+    needed = {pair for c in conditions for pair in c.items() if pair in SITUATION_WORDS}
+    # 좌우 비교는 반대쪽 타자도 기준으로 같이 나온다
+    allowed = needed | ({("batter_stand", side) for side in "LR"} if any("batter_stand" in c for c in conditions) else set())
+    written = {pair for pair, pattern in SITUATION_WORDS.items() if pattern.search(text)}
+    if needed - written or ("previous_pitch" in {k for c in conditions for k in c} and "다음" not in text):
+        errors.append(f"근거의 상황(카운트, 타자, 주자, 이닝 등)이 빠짐: {quote}")
+    if written - allowed:
+        errors.append(f"근거에 없는 상황을 씀: {quote}")
+    gaps = [e.diff for e in cited if e.diff]
+    for word in COMPARISON.findall(text):
+        if gaps and not any((gap > 0) == (word in "높많") for gap in gaps):
+            errors.append(f"높다와 낮다가 근거와 반대임: {quote}")
+    return errors
 
 
 # ---- 숫자 ----
@@ -121,11 +176,9 @@ def _truths(unit: str, cited: list[Evidence]) -> list[float]:
         return [float(e.n) for e in cited]
     if unit == "km/h":
         return [e.value for e in cited if e.metric == "speed_kmh" and e.value is not None]
-    gaps = [abs(e.diff) * 100 for e in cited if e.diff is not None]
     if unit == "%p":
-        return gaps
-    shares = [x * 100 for e in cited if e.metric != "speed_kmh" for x in (e.value, e.baseline) if x is not None]
-    return shares + gaps
+        return [abs(e.diff) * 100 for e in cited if e.diff is not None]
+    return [x * 100 for e in cited if e.metric != "speed_kmh" for x in (e.value, e.baseline) if x is not None]
 
 
 def _matches(value: float, decimals: int, unit: str, cited: list[Evidence]) -> bool:

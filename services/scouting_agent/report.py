@@ -6,7 +6,7 @@
 
 from dataclasses import dataclass
 
-from services.scouting_agent.evidence import MIN_N, Evidence
+from services.scouting_agent.evidence import MIN_N, SOLID_N, Evidence
 from services.scouting_agent.tools import RECENT_DAYS
 from services.scouting_service import pitch_label_kr
 
@@ -147,14 +147,18 @@ def _key_evidence(evidence: list[Evidence]) -> list[Evidence]:
             and not {e.pitch_type, _parts(e.condition).get("previous_pitch")} & rare]
 
 
-def _platoon_keys(evidence: list[Evidence]) -> list[Evidence]:
+def _platoon_once(items: list[Evidence]) -> list[Evidence]:
     """구종마다 한 번만, 비율이 더 높은 쪽 타자 기준으로."""
     best: dict[str, Evidence] = {}
-    for e in _key_evidence(evidence):
+    for e in items:
         old = best.get(e.pitch_type)
         if e.tool == "platoon_split" and (old is None or (e.diff > 0, abs(e.diff)) > (old.diff > 0, abs(old.diff))):
             best[e.pitch_type] = e
     return _by_gap(list(best.values()))
+
+
+def _platoon_keys(evidence: list[Evidence]) -> list[Evidence]:
+    return _platoon_once(_key_evidence(evidence))
 
 
 def _glance_picks(evidence: list[Evidence]) -> list[Evidence]:
@@ -181,10 +185,13 @@ def _sentence(e: Evidence, text: str | None = None) -> Sentence:
 
 
 def _mix_section(evidence: list[Evidence]) -> list[Sentence]:
-    speeds = {e.pitch_type: e for e in evidence if e.metric == "speed_kmh" and _usable(e)}
+    return _mix_sentences([e for e in evidence if _usable(e)], evidence)
+
+
+def _mix_sentences(usable: list[Evidence], evidence: list[Evidence]) -> list[Sentence]:
+    speeds = {e.pitch_type: e for e in usable if e.metric == "speed_kmh"}
     rare = _rare_pitches(evidence)
-    shares = [e for e in evidence if e.tool == "pitch_mix" and e.metric == "pitch_share" and _usable(e)
-              and e.pitch_type not in rare]
+    shares = [e for e in usable if e.tool == "pitch_mix" and e.metric == "pitch_share" and e.pitch_type not in rare]
     out = []
     for e in sorted(shares, key=lambda e: -e.value):
         text = f"{pitch_label_kr(e.pitch_type)}: 전체의 {_pct(e.value)}({e.n}구 기준)"
@@ -221,14 +228,22 @@ def _careful_section(evidence: list[Evidence]) -> list[Sentence]:
 
 
 def _reference_section(evidence: list[Evidence]) -> list[Sentence]:
-    refs = _by_gap([e for e in evidence if e.level == "reference"])[:MAX_REFERENCE]
-    return [_sentence(e) for e in refs]
+    """한 경기치 기록이면 모두 참고용이 되므로, 구종 비율과 구속은 개수 제한 없이 먼저 보여준다."""
+    refs = [e for e in evidence if e.level == "reference"]
+    mix = _mix_sentences(refs, evidence)
+    used = {i for s in mix for i in s.evidence_ids}
+    speeds = [e for e in refs if e.metric == "speed_kmh" and e.id not in used]
+    gaps = [e for e in refs if e.diff is not None and e.tool != "platoon_split"] + _platoon_once(refs)
+    return mix + [_sentence(e) for e in _by_gap(gaps)[:MAX_REFERENCE] + speeds]
 
 
 def _notice(evidence: list[Evidence], total: int) -> str:
     if total < MIN_N:
         return (f"투구 기록이 {total}구뿐이라 분석 문장을 만들지 않았습니다. "
                 f"{MIN_N - total}구가 더 쌓이면 볼 수 있습니다.")
+    if total < SOLID_N:
+        return (f"투구 기록이 {total}구라 모두 참고용입니다. 뚜렷한 습관은 같은 상황에서 {SOLID_N}구가 넘어야 "
+                f"가려내므로, 적어도 {SOLID_N - total}구가 더 필요합니다.")
     if not _key_evidence(evidence):
         return "뚜렷한 습관은 찾지 못했습니다."
     return ""
