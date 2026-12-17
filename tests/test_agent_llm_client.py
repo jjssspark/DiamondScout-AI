@@ -1,7 +1,7 @@
 import pytest
 import requests
 
-from services.scouting_agent.llm_client import LLMClient, LLMError, LLMReply
+from services.scouting_agent.llm_client import LLMClient, LLMError, LLMRateLimitError, LLMReply, LLMToolCallError
 from services.scouting_agent.tool_specs import DRILL_TOOL_SPECS, ToolInputError, validate_tool_call
 
 
@@ -198,3 +198,43 @@ def test_v2_left_batter_ahead_question_names_pitcher_side():
     questions = [r[0] for r in load_workbook("data/eval/tool_selection_questions_v2.xlsx").active.iter_rows(
         min_row=2, values_only=True)]
     assert "좌타자를 상대로 투수가 유리한 카운트일 때는 뭘 던져?" in questions
+
+
+@pytest.mark.parametrize("header, expected", [("8", 8.0), ("7.66", 7.66)])
+def test_rate_limit_carries_wait_seconds(monkeypatch, header, expected):
+    resp = FakeResponse({}, 429)
+    resp.headers = {"retry-after": header}
+    monkeypatch.setenv("GROQ_API_KEY", "test-key")
+    monkeypatch.setattr("services.scouting_agent.llm_client.requests.post", lambda *a, **k: resp)
+    with pytest.raises(LLMRateLimitError) as exc:
+        LLMClient("groq", "m").chat([])
+    assert exc.value.retry_after == expected
+
+
+@pytest.mark.parametrize("headers", [{}, {"retry-after": "Wed, 21 Oct 2026 07:28:00 GMT"}])
+def test_rate_limit_without_wait_seconds_is_plain_error(monkeypatch, headers):
+    resp = FakeResponse({}, 429)
+    resp.headers = headers
+    monkeypatch.setenv("GROQ_API_KEY", "test-key")
+    monkeypatch.setattr("services.scouting_agent.llm_client.requests.post", lambda *a, **k: resp)
+    with pytest.raises(LLMError) as exc:
+        LLMClient("groq", "m").chat([])
+    assert not isinstance(exc.value, LLMRateLimitError)
+
+
+@pytest.mark.parametrize("model, effort", [("openai/gpt-oss-120b", "low"), ("qwen/qwen3.8-27b", None)])
+def test_gpt_oss_uses_low_reasoning(fake_post, model, effort):
+    LLMClient("groq", model).chat([])
+    assert fake_post["json"].get("reasoning_effort") == effort
+
+
+@pytest.mark.parametrize("payload, error", [
+    ({"error": {"code": "tool_use_failed", "message": "did not match schema"}}, LLMToolCallError),
+    ({"error": {"code": "context_length_exceeded"}}, LLMError), ([], LLMError)])
+def test_groq_rejected_tool_call_is_told_apart(monkeypatch, payload, error):
+    monkeypatch.setenv("GROQ_API_KEY", "test-key")
+    monkeypatch.setattr("services.scouting_agent.llm_client.requests.post",
+                        lambda *a, **k: FakeResponse(payload, 400))
+    with pytest.raises(LLMError) as exc:
+        LLMClient("groq", "m").chat([])
+    assert type(exc.value) is error
