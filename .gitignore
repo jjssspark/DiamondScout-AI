@@ -63,3 +63,6 @@ docs/*.pdf
 
 # Superpowers 브레인스토밍 컴패니언 (로컬 목업 세션)
 .superpowers/
+
+# 평가용 MLB 투구 기록. 재배포 권리를 확인하지 못해 로컬에서만 쓴다
+data/eval/mlb_logs/
