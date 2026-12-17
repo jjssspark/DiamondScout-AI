@@ -8,6 +8,7 @@ import io
 import math
 import os
 import re
+import zipfile
 from dataclasses import dataclass
 from datetime import date, datetime
 
@@ -20,6 +21,9 @@ from services.scouting_service import PITCH_LABEL_KR
 
 MAX_FILE_BYTES = 5 * 1024 * 1024
 MAX_LINES = 50_000
+MAX_UNCOMPRESSED_BYTES = 50 * 1024 * 1024
+MAX_SCANNED_ROWS = 1_048_576  # 엑셀 한 시트의 최대 줄 수
+MAX_INT = 2_147_483_647
 MAX_PROBLEMS = 10
 
 PITCH_CODES = set(PITCH_LABEL_KR)
@@ -27,8 +31,12 @@ KNOWN_PITCH_NAMES = {**{name: code for code, name in PITCH_LABEL_KR.items()}, **
 RESULTS = {"볼", "루킹", "헛스윙", "파울", "아웃", "안타", "장타", "사구"}
 STANDS = {"좌": "L", "L": "L", "우": "R", "R": "R"}
 RUNNERS = {"있음", "없음"}
-DATE_PATTERN = re.compile(r"^(\d{4})[-/.]\s*(\d{1,2})[-/.]\s*(\d{1,2})(?:[ T].*)?$")
-INT_PATTERN = re.compile(r"^[+-]?\d+(\.0+)?$")
+_TIME = r"(?:(?:\s+|T)(?:[01]?\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d+)?)?)?"
+DATE_PATTERNS = [
+    re.compile(r"^(\d{4})\s*[-/.]\s*(\d{1,2})\s*[-/.]\s*(\d{1,2})\s*\.?" + _TIME + "$"),
+    re.compile(r"^(\d{4})\s*년\s*(\d{1,2})\s*월\s*(\d{1,2})\s*일" + _TIME + "$"),
+]
+INT_PATTERN = re.compile(r"^([+-]?\d+)(?:\.0+)?$")
 
 
 class PitchLogError(Exception):
@@ -60,19 +68,17 @@ def count_group(balls: int, strikes: int) -> str:
 
 def _int_in(low: int, high: int):
     def parse(text: str) -> int:
-        if not INT_PATTERN.match(text):
+        match = INT_PATTERN.match(text)
+        if not match:
             raise ValueError("정수로 적어주세요")
-        value = int(float(text))
+        value = int(match.group(1))  # float을 거치면 긴 숫자가 깎인다
         if not low <= value <= high:
             raise ValueError(f"{low}~{high} 사이여야 합니다")
         return value
     return parse
 
 
-def _any_int(text: str) -> int:
-    if not INT_PATTERN.match(text):
-        raise ValueError("정수로 적어주세요")
-    return int(float(text))
+_any_int = _int_in(0, MAX_INT)
 
 
 def _number(text: str) -> float:
@@ -90,11 +96,14 @@ def _text(text: str) -> str:
 
 
 def _date(text: str) -> pd.Timestamp:
-    match = DATE_PATTERN.match(text)
-    if not match:
+    for pattern in DATE_PATTERNS:
+        match = pattern.match(text)
+        if match:
+            break
+    else:
         raise ValueError("연도가 있는 날짜(예: 2026-05-03)로 적어주세요")
     try:
-        return pd.Timestamp(date(*(int(g) for g in match.groups()[:3])))
+        return pd.Timestamp(date(*(int(g) for g in match.groups())))
     except ValueError:
         raise ValueError("없는 날짜입니다") from None
 
@@ -176,7 +185,7 @@ def _cell_text(value) -> str:
     return str(value).strip()
 
 
-def _read_csv_rows(path: str) -> list[list[str]]:
+def _iter_csv_rows(path: str):
     with open(path, "rb") as f:
         raw = f.read()
     for encoding in ("utf-8-sig", "cp949"):
@@ -187,18 +196,46 @@ def _read_csv_rows(path: str) -> list[list[str]]:
             continue
     else:
         raise PitchLogError(["글자 인코딩을 읽을 수 없습니다. UTF-8이나 CP949(엑셀 기본 CSV)로 저장해주세요"])
-    return [[_cell_text(c) for c in row] for row in csv.reader(io.StringIO(text))]
+    try:
+        for row in csv.reader(io.StringIO(text)):
+            yield [_cell_text(c) for c in row]
+    except csv.Error:
+        raise PitchLogError(["CSV 파일을 읽을 수 없습니다. 칸 하나가 너무 길거나 따옴표가 맞지 않습니다"]) from None
 
 
-def _read_xlsx_rows(path: str) -> list[list[str]]:
+def _iter_xlsx_rows(path: str):
+    try:
+        with zipfile.ZipFile(path) as z:
+            total = sum(info.file_size for info in z.infolist())
+    except zipfile.BadZipFile:
+        raise PitchLogError(["xlsx 파일을 읽을 수 없습니다. 파일이 깨졌거나 엑셀 파일이 아닙니다"]) from None
+    if total > MAX_UNCOMPRESSED_BYTES:
+        raise PitchLogError(["파일이 너무 큽니다. 압축을 풀면 50MB를 넘습니다"])
     try:
         wb = load_workbook(path, read_only=True, data_only=True)
         try:
-            return [[_cell_text(c) for c in row] for row in wb.worksheets[0].iter_rows(values_only=True)]
+            for row in wb.worksheets[0].iter_rows(values_only=True):
+                yield [_cell_text(c) for c in row]
         finally:
             wb.close()
+    except PitchLogError:
+        raise
     except Exception:  # openpyxl이 깨진 파일마다 다른 예외를 내서 한 곳에서 묶는다
         raise PitchLogError(["xlsx 파일을 읽을 수 없습니다. 파일이 깨졌거나 엑셀 파일이 아닙니다"]) from None
+
+
+def _read_rows(path: str, ext: str) -> list[tuple[int, list[str]]]:
+    """빈 줄은 버리고 (줄 번호, 칸들)만 모은다. 줄 번호는 파일 기준이다."""
+    rows = _iter_csv_rows(path) if ext == ".csv" else _iter_xlsx_rows(path)
+    kept = []
+    for line, row in enumerate(rows, start=1):
+        if any(row):
+            if line > MAX_SCANNED_ROWS or len(kept) >= MAX_LINES:
+                raise PitchLogError([f"줄이 너무 많습니다. {MAX_LINES:,}줄 이하로 올려주세요"])
+            kept.append((line, row))
+        elif line > MAX_SCANNED_ROWS:
+            break
+    return kept
 
 
 # ---- 표 만들기 ----
@@ -263,21 +300,17 @@ def _build_frame(records: list[dict], found: dict[str, int]) -> pd.DataFrame:
 
 def load_pitch_log(path: str, pitch_names: dict[str, str] | None = None) -> PitchLog:
     ext = _check_file(path)
-    rows = _read_csv_rows(path) if ext == ".csv" else _read_xlsx_rows(path)
-    if not rows or not any(rows[0]):
+    rows = _read_rows(path, ext)
+    if not rows or rows[0][0] != 1:
         raise PitchLogError(["첫 줄에 열 제목이 없습니다"])
-    if len(rows) > MAX_LINES:
-        raise PitchLogError([f"줄이 너무 많습니다. {MAX_LINES:,}줄 이하로 올려주세요"])
-    found = _find_columns(rows[0])
+    found = _find_columns(rows[0][1])
 
     unknown: list[str] = []
     parsers = {name: parse for name, _, _, parse, _ in COLUMNS}
     parsers["pitch_type"] = _pitch_parser(pitch_names or {}, unknown)
     problems: list[str] = []
     records = []
-    for line, row in enumerate(rows[1:], start=2):
-        if not any(row):
-            continue
+    for line, row in rows[1:]:
         records.append(_parse_row(line, row, found, parsers, problems))
         if len(problems) >= MAX_PROBLEMS:
             raise PitchLogError(problems[:MAX_PROBLEMS])

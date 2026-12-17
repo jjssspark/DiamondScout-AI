@@ -1,3 +1,4 @@
+import pandas as pd
 import pytest
 from openpyxl import Workbook, load_workbook
 
@@ -255,3 +256,95 @@ def test_template_round_trip(tmp_path):
     log = load_pitch_log(path)
     assert len(log.df) == 1 and log.df.loc[0, "pitch_type"] == "FF"
     assert len(log.available) == 7
+
+
+# ---- 보완 라운드 1 ----
+
+import zipfile  # noqa: E402
+
+GOOD = ["2026-05-03", "김투수", "L", 0, 0, "FF"]
+
+
+def test_zip_uncompressed_size_over_cap_is_rejected(tmp_path, monkeypatch):
+    path = write_xlsx(tmp_path, [GOOD])
+    monkeypatch.setattr(pitch_log, "MAX_UNCOMPRESSED_BYTES", 100)
+    assert "너무 큽니다" in problems_of(path)[0]
+
+
+def test_real_zip_bomb_like_file_is_rejected(tmp_path):
+    path = tmp_path / "a.xlsx"
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("xl/big.xml", b"0" * (60 * 1024 * 1024))
+    assert path.stat().st_size < pitch_log.MAX_FILE_BYTES
+    assert "너무 큽니다" in problems_of(str(path))[0]
+
+
+def test_xlsx_with_many_formatted_blank_rows_loads(tmp_path, monkeypatch):
+    from openpyxl.styles import PatternFill
+    wb = Workbook()
+    ws = wb.active
+    ws.append(HEADER)
+    ws.append(GOOD)
+    ws.append(GOOD)
+    for r in range(4, 2004):
+        ws.cell(row=r, column=1).fill = PatternFill("solid", fgColor="EEEEEE")
+    path = str(tmp_path / "f.xlsx")
+    wb.save(path)
+    monkeypatch.setattr(pitch_log, "MAX_LINES", 10)
+    assert len(load_pitch_log(path).df) == 2
+
+
+def test_xlsx_line_numbers_survive_blank_rows(tmp_path):
+    path = write_xlsx(tmp_path, [GOOD, [None] * 6, ["2026-05-03", "김투수", "L", 9, 0, "FF"]])
+    assert "4번째 줄" in problems_of(path)[0]
+
+
+def test_blank_csv_lines_do_not_count_toward_limit(tmp_path, monkeypatch):
+    path = tmp_path / "a.csv"
+    path.write_text(",".join(HEADER) + "\n" + "2026-05-03,김투수,L,0,0,FF\n" + ",,,,,\n" * 50, encoding="utf-8")
+    monkeypatch.setattr(pitch_log, "MAX_LINES", 5)
+    assert len(load_pitch_log(str(path)).df) == 1
+
+
+@pytest.mark.parametrize("value", ["99999999999999999999", "2147483648", "-1", "1.5", "abc"])
+@pytest.mark.parametrize("title", ["타석 번호", "공 순서", "이닝"])
+def test_bad_large_or_negative_ints_are_ordinary_problems(tmp_path, title, value):
+    path = write_csv(tmp_path, [GOOD + [value]], header=HEADER + [title])
+    problem = problems_of(path)[0]
+    assert "2번째 줄" in problem and title in problem
+
+
+def test_int_max_and_trailing_zero_accepted(tmp_path):
+    path = write_csv(tmp_path, [GOOD + ["2147483647", "3.0"]], header=HEADER + ["타석 번호", "이닝"])
+    df = load_pitch_log(path).df
+    assert df.loc[0, "at_bat_id"] == 2147483647 and df.loc[0, "inning"] == 3
+
+
+def test_oversized_csv_field_becomes_pitch_log_error(tmp_path):
+    path = tmp_path / "a.csv"
+    path.write_text(",".join(HEADER) + "\n2026-05-03," + "x" * 200_000 + ",L,0,0,FF\n", encoding="utf-8")
+    assert "읽" in problems_of(str(path))[0]
+
+
+@pytest.mark.parametrize("text", ["2026. 5. 3.", "2026.5.3", "2026년 5월 3일", "2026/5/3", "2026-05-03",
+                                  "2026-05-03 00:00:00", "2026-05-03T09:30"])
+def test_accepted_date_texts(tmp_path, text):
+    path = write_csv(tmp_path, [[f'"{text}"'] + GOOD[1:]])
+    assert load_pitch_log(path).df.loc[0, "game_date"] == pd.Timestamp(2026, 5, 3)
+
+
+@pytest.mark.parametrize("text", ["2026-05-03 blah", "5/3", "5월 3일", "2026-02-30", "2026-5", "abc", "2026-05-03 25:00"])
+def test_rejected_date_texts(tmp_path, text):
+    path = write_csv(tmp_path, [[f'"{text}"'] + GOOD[1:]])
+    assert "날짜" in problems_of(path)[0]
+
+
+def test_numbers_stored_as_text_in_xlsx(tmp_path):
+    path = write_xlsx(tmp_path, [["2026-05-03", "김투수", "L", "2", "1", "FF", "7"]], header=HEADER + ["타석 번호"])
+    df = load_pitch_log(path).df
+    assert df.loc[0, "balls"] == 2 and df.loc[0, "at_bat_id"] == 7
+
+
+def test_duplicate_header_is_error(tmp_path):
+    path = write_csv(tmp_path, [GOOD + [1]], header=HEADER + ["볼"])
+    assert "볼" in problems_of(path)[0]
