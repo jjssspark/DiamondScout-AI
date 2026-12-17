@@ -13,9 +13,22 @@ WHOLE_TOLERANCE = 0.5
 DECIMAL_TOLERANCE = 0.05
 FLOAT_SLACK = 1e-9
 
-# 세지 않는 숫자: 이닝 범위, 카운트, 이닝, 스트라이크, 볼
+# 세지 않는 숫자는 볼 0~3, 스트라이크 0~2, 카운트(볼-스트라이크), 이닝 1~20뿐이다.
+# 숫자 앞이 숫자나 범위 기호면 안 되고, 뒤는 조사 같은 끝말이나 띄어쓰기여야 한다
+_INNING = r"(?:1\d|20|[1-9])"
+_ENDING = (r"(?:\s?(?:에서는|에서도|에서만|에서|에는|에도|에만|에|으로|로|은|는|이|가|을|를|의|와|과|도|만"
+           r"|까지|부터|이후|이상|이하|일 때|입니다|이고|이며|이면))?(?![가-힣])")
 IGNORED = re.compile(
-    r"\d+\s*[-~]\s*\d+\s*(?:회|카운트)|\d+\s*회(?:\s*이후)?|\d+\s*스트라이크|\d+\s*볼|\d+\s*[-~]\s*\d+")
+    rf"(?<![\d.,~-])(?:[0-3]-[0-2]\s?카운트|{_INNING}\s?~\s?{_INNING}\s?회|{_INNING}\s?회"
+    rf"|[0-2]\s?스트라이크|[0-3]\s?볼){_ENDING}")
+_COUNT_WORD = r"(?:한|두|세|네|다섯|여섯|일곱|여덟|아홉|열|스무|스물)"
+# 숫자 검사가 못 보는 글자 표현
+SPELLED = re.compile("|".join([
+    r"절반",
+    r"(?<![가-힣])(?:두|세|네|다섯|여섯|일곱|여덟|아홉|열)\s?배",
+    rf"(?<![가-힣]){_COUNT_WORD}\s?(?:번|개|구|명|타석|경기)\s?중",
+    r"(?<![가-힣])[영일이삼사오육칠팔구십백한두세네다섯여섯일곱여덟아홉열]+\s?(?:퍼센트|프로)",
+]))
 NUMBER = re.compile(r"(\d+(?:,\d+)*(?:\.\d+)?)\s?(%p|%|km/h|구(?![종속간])|일|번\s?코스)?")
 THOUSANDS = re.compile(r"\d{1,3}(?:,\d{3})+(?:\.\d+)?")
 DECIMAL_COMMA = re.compile(r"\d+,\d+")
@@ -36,9 +49,11 @@ def find_number_errors(report: Report) -> list[str]:
 
 def _sentence_errors(section: str, sentence: Sentence, by_id: dict[str, Evidence]) -> list[str]:
     quote = f'"{sentence.text}"'
+    errors = [f'숫자를 글자로 쓴 "{m.group()}"은(는) 쓸 수 없음: {quote}'
+              for m in SPELLED.finditer(sentence.text)]
     if not sentence.evidence_ids:
-        return [f"근거가 없는 문장: {quote}"]
-    errors, cited = [], []
+        return errors + [f"근거가 없는 문장: {quote}"]
+    cited = []
     for eid in sentence.evidence_ids:
         problem = _evidence_problem(section, by_id.get(eid), eid)
         if problem:

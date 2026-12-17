@@ -57,26 +57,49 @@ def test_all_six_sections_always_present(sample_evidence):
 
 
 def test_at_most_three_key_points():
-    five = [ev(f"E{i}", condition=f"count_group={g}", diff=0.5 + i / 100)
-            for i, g in enumerate(["first", "ahead", "behind", "even", "two_strikes"])]
+    tools = ["count_tendency", "platoon_split", "drill_down", "recent_change", "zone_tendency"]
+    five = [ev(f"E{i}", tool=t, condition={"platoon_split": "batter_stand=L", "drill_down": "runners=on",
+                                           "recent_change": "period=recent", "zone_tendency": "zone=3"}.get(
+                                               t, "count_group=first"),
+                metric="zone_share" if t == "zone_tendency" else "pitch_share", diff=0.5 + i / 100)
+            for i, t in enumerate(tools)]
     glance = build_basic_report(five, 500).sections[GLANCE]
-    assert len(glance) == 3
     assert [s.evidence_ids for s in glance] == [("E4",), ("E3",), ("E2",)]  # 차이가 큰 순서
 
 
-def test_glance_does_not_repeat_one_habit():  # 같은 도구와 조건은 하나만
-    same = [ev("E1", pitch_type="SL", diff=0.6), ev("E2", pitch_type="FF", diff=-0.5),
-            ev("E3", condition="count_group=first", pitch_type="CH", diff=0.3)]
-    ids = [s.evidence_ids for s in build_basic_report(same, 500).sections[GLANCE]]
-    assert ids == [("E1",), ("E3",)]
+def two_pitch_evidence():
+    """직구와 슬라이더만 던지는 투수. 도구마다 두 구종이 거울처럼 같은 습관을 보여 준다."""
+    def pair(tool, condition, a_pitch, b_pitch, value, base, n=400, ids=0):
+        return [ev(f"E{ids + 1}", tool=tool, condition=condition, pitch_type=a_pitch, value=value,
+                   baseline=base, diff=value - base, n=n),
+                ev(f"E{ids + 2}", tool=tool, condition=condition, pitch_type=b_pitch, value=1 - value,
+                   baseline=1 - base, diff=base - value, n=n)]
+    return (pair("count_tendency", "count_group=two_strikes", "SL", "FF", 0.8, 0.2, ids=0)
+            + pair("platoon_split", "batter_stand=L", "SL", "FF", 0.5, 0.3, ids=2)
+            + pair("platoon_split", "batter_stand=R", "FF", "SL", 0.7, 0.5, ids=4))
 
 
-def test_glance_platoon_one_per_pitch_type():  # 좌우 거울 결과는 구종마다 하나
-    platoon = [ev("E1", tool="platoon_split", condition="batter_stand=L", pitch_type="FF", diff=0.3),
-               ev("E2", tool="platoon_split", condition="batter_stand=R", pitch_type="FF", diff=-0.3),
-               ev("E3", tool="platoon_split", condition="batter_stand=R", pitch_type="SL", diff=0.2)]
-    ids = [s.evidence_ids for s in build_basic_report(platoon, 500).sections[GLANCE]]
-    assert ids == [("E1",), ("E3",)]
+def test_glance_takes_one_finding_per_tool():  # 한 도구가 두 구종 거울로 두 칸을 먹지 않는다
+    glance = build_basic_report(two_pitch_evidence(), 800).sections[GLANCE]
+    assert [s.evidence_ids for s in glance] == [("E1",), ("E3",)]  # 카운트 하나, 좌우 하나
+
+
+def test_platoon_states_each_pitch_once_from_the_higher_side():
+    evidence = [
+        ev("E1", tool="platoon_split", condition="batter_stand=L", pitch_type="SI", value=0.32,
+           baseline=0.03, diff=0.29, n=706),
+        ev("E2", tool="platoon_split", condition="batter_stand=R", pitch_type="SI", value=0.03,
+           baseline=0.32, diff=-0.29, n=706)]
+    side = texts(build_basic_report(evidence, 800), SIDE)
+    assert "좌타자 상대에는 싱커 비율이 32%로, 우타자 상대(3%)보다 높습니다 (706구 기준)." in side
+    assert sum("싱커 비율" in t for t in side) == 1
+
+
+def test_two_pitch_pitcher_platoon_section_has_one_sentence_per_pitch():
+    report = build_basic_report(two_pitch_evidence(), 800)
+    ids = [s.evidence_ids for s in report.sections[SIDE] if "비율이" in s.text and "가장" not in s.text]
+    assert sorted(ids) == [("E3",), ("E5",)]  # SL은 좌타자, FF는 우타자 쪽에서
+    assert find_number_errors(report) == []
 
 
 def test_glance_uses_key_only(sample_evidence):
@@ -146,11 +169,11 @@ def test_platoon_section_per_side():
 
 def test_wording_names_what_is_compared():
     cases = {
-        ev("E1", tool="platoon_split", condition="batter_stand=L"): "우타자 상대의",
+        ev("E1", tool="platoon_split", condition="batter_stand=L"): "우타자 상대(20%)보다",
         ev("E1", tool="recent_change", condition="period=recent"): "마지막 등판일 기준 최근 30일",
         ev("E1", tool="sequence_tendency", condition="previous_pitch=FF"): "포심 패스트볼 다음 공",
         ev("E1", tool="zone_tendency", condition="zone=0", metric="zone_share"): "스트라이크존 밖",
-        ev("E1", tool="pitch_result", condition="pitch=self", metric="whiff_rate"): "다른 구종의",
+        ev("E1", tool="pitch_result", condition="pitch=self", metric="whiff_rate"): "다른 구종(20%)보다",
         ev("E1", tool="drill_down", condition="batter_stand=R&runners=on"): "주자가 있을 때",
     }
     for e, phrase in cases.items():
@@ -161,6 +184,74 @@ def test_wording_names_what_is_compared():
 def test_no_markdown_bold_in_basic_report(sample_evidence):
     report = build_basic_report(sample_evidence, 320)
     assert not any("**" in s.text for ss in report.sections.values() for s in ss)
+
+
+def test_comparison_sentence_shows_both_rates_without_gap():
+    e = ev("E1", value=0.28, baseline=0.15, diff=0.13, n=120)
+    text = build_basic_report([e], 300).sections[GLANCE][0].text
+    assert text == "2스트라이크에서는 슬라이더 비율이 28%로, 다른 카운트(15%)보다 높습니다 (120구 기준)."
+    assert "%p" not in text
+    low = ev("E1", value=0.15, baseline=0.28, diff=-0.13, n=120)
+    assert build_basic_report([low], 300).sections[GLANCE][0].text.endswith("다른 카운트(28%)보다 낮습니다 (120구 기준).")
+
+
+def test_most_used_sentence_grammar():
+    evidence = [ev("E1", condition="count_group=first", pitch_type="FF", value=0.51, n=793, level="normal"),
+                ev("E2", condition="count_group=first", pitch_type="SL", value=0.2, n=793, level="normal")]
+    assert texts(build_basic_report(evidence, 800), COUNT) == [
+        "초구에 가장 많이 던지는 공은 포심 패스트볼(51%, 793구 기준)입니다."]
+
+
+@pytest.mark.parametrize("tool, condition, top, compare", [
+    ("count_tendency", "count_group=first", "초구에 가장 많이 던지는", "초구에는 슬라이더 비율이"),
+    ("count_tendency", "count_group=ahead", "투수에게 유리한 카운트에서 가장 많이 던지는",
+     "투수에게 유리한 카운트에서는 슬라이더 비율이"),
+    ("count_tendency", "count_group=two_strikes", "2스트라이크에서 가장 많이 던지는",
+     "2스트라이크에서는 슬라이더 비율이"),
+    ("platoon_split", "batter_stand=L", "좌타자 상대로 가장 많이 던지는", "좌타자 상대에는 슬라이더 비율이"),
+    ("drill_down", "runners=on", None, "주자가 있을 때는 슬라이더 비율이"),
+    ("drill_down", "inning_group=1-3", None, "1~3회에는 슬라이더 비율이"),
+    ("drill_down", "inning_group=7+", None, "7회 이후에는 슬라이더 비율이"),
+    ("drill_down", "batter_stand=L&count_group=two_strikes", None,
+     "좌타자 상대, 2스트라이크에서는 슬라이더 비율이"),
+    ("sequence_tendency", "previous_pitch=FF", None, "포심 패스트볼 다음 공에서는 슬라이더 비율이"),
+    ("recent_change", "period=recent", None, "마지막 등판일 기준 최근 30일에는 슬라이더 비율이"),
+])
+def test_scope_phrases_read_naturally_and_pass_the_checker(tool, condition, top, compare):
+    e = ev("E1", tool=tool, condition=condition, level="key")
+    report = build_basic_report([e], 300)
+    assert report.sections[GLANCE][0].text.startswith(compare)
+    assert find_number_errors(report) == []
+    if top:
+        top_report = build_basic_report([ev("E1", tool=tool, condition=condition, level="normal")], 300)
+        text = (texts(top_report, COUNT) + texts(top_report, SIDE))[0]
+        assert text.startswith(top) and find_number_errors(top_report) == []
+
+
+def test_two_strike_whiff_only_when_higher_than_other_pitches():
+    def whiff(id, diff):
+        return ev(id, tool="pitch_result", condition="pitch=self", metric="whiff_rate", n=110,
+                  value=0.3 + diff, baseline=0.3, diff=diff)
+    careful = build_basic_report([whiff("E1", 0.2), whiff("E2", -0.2)], 300).sections[CAREFUL]
+    assert [s.evidence_ids for s in careful] == [("E1",)]
+
+
+def test_pitch_type_under_one_percent_is_left_out():
+    evidence = [ev("E1", tool="pitch_mix", condition="all", pitch_type="FF", value=0.995, n=1000,
+                   baseline=None, diff=None, level="normal"),
+                ev("E2", tool="pitch_mix", condition="all", pitch_type="CU", value=0.005, n=1000,
+                   baseline=None, diff=None, level="normal"),
+                ev("E3", tool="pitch_mix", condition="all", metric="speed_kmh", pitch_type="CU", value=120.0,
+                   n=100, baseline=None, diff=None, level="normal"),
+                ev("E4", pitch_type="CU", diff=0.9),
+                ev("E5", tool="platoon_split", condition="batter_stand=L", pitch_type="CU", diff=0.5),
+                ev("E6", tool="pitch_result", condition="pitch=self", metric="whiff_rate", pitch_type="CU",
+                   diff=0.4),
+                ev("E7", tool="sequence_tendency", condition="previous_pitch=CU", pitch_type="FF", diff=0.3)]
+    report = build_basic_report(evidence, 1000)
+    cited = {i for ss in report.sections.values() for s in ss for i in s.evidence_ids}
+    assert cited == {"E1"}
+    assert "뚜렷한 습관" in report.notice
 
 
 # ---- 숫자 검사 ----
@@ -271,6 +362,38 @@ def test_one_cited_valid_evidence_is_enough_but_numbers_come_from_cited_only():
     e1, e2 = ev("E1"), ev("E2", value=0.5, n=50, baseline=0.1, diff=0.4)
     assert find_number_errors(report_of([e1, e2], GLANCE, "50%입니다.", ["E1"]))
     assert find_number_errors(report_of([e1, e2], GLANCE, "50%입니다.", ["E1", "E2"])) == []
+
+
+@pytest.mark.parametrize("text", [
+    "70~90%입니다.", "70-90%입니다.", "70~90구입니다.", "10-20%p 높습니다.", "60-40으로 나뉩니다.",
+    "80~90%입니다.",                       # 한쪽 끝이 참이어도 범위는 오류
+    "분당 2400회전입니다.", "50볼넷입니다.", "95스트라이크존입니다.", "90볼입니다.",
+    "21회입니다.", "4볼일 때입니다.", "3스트라이크에서는 80%입니다.", "1-3회에는 80%입니다.",
+    "21~25회에는 80%입니다.",
+])
+def test_ranges_and_out_of_bounds_numbers_are_errors(report_with, text):
+    assert find_number_errors(report_with(text, ["E1"]))
+
+
+@pytest.mark.parametrize("text", [
+    "2스트라이크에서는 80%입니다.", "3볼일 때 80%입니다.", "7회 이후 80%입니다.", "1~3회에는 80%입니다.",
+    "2-1 카운트에서 80%입니다.", "0-2 카운트이면 80%입니다.", "20회까지 80%입니다.", "1스트라이크 이상이면 80%입니다.",
+])
+def test_baseball_numbers_still_pass(report_with, text):
+    assert find_number_errors(report_with(text, ["E1"])) == []
+
+
+@pytest.mark.parametrize("text", [
+    "절반 가까이 던집니다.", "다른 구종보다 두 배 많습니다.", "세 배 높습니다.", "네 배입니다.",
+    "열 번 중 여덟 번 던집니다.", "일곱 번 중 한 번 던집니다.", "팔십 퍼센트입니다.", "이십 프로입니다.",
+])
+def test_quantities_spelled_in_words_are_errors(report_with, text):
+    assert find_number_errors(report_with(text, ["E1"]))
+
+
+@pytest.mark.parametrize("text", ["한 번 더 던집니다.", "두 구종을 섞어 던집니다.", "프로 선수입니다."])
+def test_ordinary_words_pass(report_with, text):
+    assert find_number_errors(report_with(text, ["E1"])) == []
 
 
 # ---- 처음부터 끝까지 ----
