@@ -1,7 +1,7 @@
 """LLM이 질문에 맞는 도구와 입력값을 고르는지 20문항으로 잰다.
 
 사용: ./venv/bin/python scripts/eval_tool_selection.py --backend ollama --model llama3.2:3b
-결과는 output/metrics/tool_selection.xlsx에 모델별로 쌓인다(같은 모델을 다시 재면 덮어씀).
+결과는 output/metrics/tool_selection_v2.xlsx에 모델별로 쌓인다(같은 모델을 다시 재면 덮어씀).
 """
 
 import argparse
@@ -19,8 +19,9 @@ sys.path.insert(0, str(ROOT))
 from services.scouting_agent.llm_client import LLMClient, LLMError  # noqa: E402
 from services.scouting_agent.tool_specs import DRILL_TOOL_SPECS  # noqa: E402
 
-QUESTIONS_PATH = ROOT / "data" / "eval" / "tool_selection_questions.xlsx"
-RESULT_PATH = ROOT / "output" / "metrics" / "tool_selection.xlsx"
+# v1(tool_selection_questions.xlsx -> tool_selection.xlsx)은 기록으로 남기고 건드리지 않는다.
+QUESTIONS_PATH = ROOT / "data" / "eval" / "tool_selection_questions_v2.xlsx"
+RESULT_PATH = ROOT / "output" / "metrics" / "tool_selection_v2.xlsx"
 EVAL_TIMEOUT_SECONDS = 180  # 첫 호출은 모델 적재 때문에 오래 걸릴 수 있음
 GATE_ACCURACY = 0.8
 

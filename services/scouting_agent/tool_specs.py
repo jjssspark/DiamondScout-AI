@@ -23,11 +23,11 @@ class ToolInputError(ValueError):
     pass
 
 
-def _function(name: str, description: str, properties: dict) -> dict:
+def _function(name: str, description: str, properties: dict, required: list[str] | None = None) -> dict:
     return {"type": "function", "function": {
         "name": name,
         "description": description,
-        "parameters": {"type": "object", "properties": properties, "required": []},
+        "parameters": {"type": "object", "properties": properties, "required": required or []},
     }}
 
 
@@ -42,13 +42,16 @@ DRILL_TOOL_SPECS = [
     ),
     _function(
         "pitch_result",
-        "Show what happened (strike, ball, swing, contact, hit) when the pitcher threw one specific pitch type.",
+        "For one specific pitch type, show the whiff rate per swing, the hit rate per pitch and the "
+        "extra-base-hit rate per pitch, each compared with the pitcher's other pitch types.",
         {"pitch_type": {"type": "string", "enum": PITCH_CODES, "description": _PITCH_HELP}},
+        required=["pitch_type"],
     ),
     _function(
         "sequence_tendency",
         "Show which pitch the pitcher tends to throw next after one specific previous pitch type.",
         {"previous_pitch": {"type": "string", "enum": PITCH_CODES, "description": _PITCH_HELP}},
+        required=["previous_pitch"],
     ),
     _function(
         "recent_change",

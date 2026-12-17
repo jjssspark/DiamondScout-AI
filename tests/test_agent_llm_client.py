@@ -126,3 +126,43 @@ def test_is_correct_requires_exact_tool_and_args():
     assert not is_correct("", {}, [call])
     assert is_correct("", {}, [])
     assert not is_correct("recent_change", {}, [])
+
+
+def _spec(name):
+    return next(s["function"] for s in DRILL_TOOL_SPECS if s["function"]["name"] == name)
+
+
+def test_required_fields_match_validation():
+    assert _spec("pitch_result")["parameters"]["required"] == ["pitch_type"]
+    assert _spec("sequence_tendency")["parameters"]["required"] == ["previous_pitch"]
+    assert _spec("drill_down")["parameters"]["required"] == []
+    assert _spec("recent_change")["parameters"]["required"] == []
+
+
+def test_pitch_result_description_names_real_metrics():
+    desc = _spec("pitch_result")["description"].lower()
+    assert "whiff" in desc and "extra-base" in desc and "strike" not in desc
+
+
+def test_v2_answer_key_shape_and_validity():
+    import json
+    from collections import Counter
+
+    from openpyxl import load_workbook
+
+    rows = list(load_workbook("data/eval/tool_selection_questions_v2.xlsx").active.iter_rows(
+        min_row=2, values_only=True))
+    assert len(rows) == 20 and len({r[0] for r in rows}) == 20
+    v1 = {r[0] for r in load_workbook("data/eval/tool_selection_questions.xlsx").active.iter_rows(
+        min_row=2, values_only=True)}
+    assert not v1 & {r[0] for r in rows}
+    assert Counter(r[1] or "" for r in rows) == {
+        "drill_down": 8, "pitch_result": 4, "sequence_tendency": 4, "recent_change": 2, "": 2}
+    drill_sizes = Counter(len(json.loads(r[2])) for r in rows if r[1] == "drill_down")
+    assert drill_sizes == {1: 4, 2: 4}
+    for _, tool, args in rows:
+        args = json.loads(args)
+        if tool:
+            assert validate_tool_call(tool, args) == args
+        else:
+            assert args == {}
