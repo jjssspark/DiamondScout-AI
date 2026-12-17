@@ -109,8 +109,9 @@ def test_unknown_pitcher_and_unknown_pitch_names_raise():
 
 
 def test_exactly_ten_points_is_key_in_both_directions():
-    first = rows_of(30, pitch_type="FF") + rows_of(70, pitch_type="SL")
-    other = rows_of(20, balls=1, pitch_type="FF") + rows_of(80, balls=1, pitch_type="SL")
+    # 표본이 작으면 구간이 0을 포함하므로 300구씩 쓴다(구간 하한 약 +0.03)
+    first = rows_of(90, pitch_type="FF") + rows_of(210, pitch_type="SL")
+    other = rows_of(60, balls=1, pitch_type="FF") + rows_of(240, balls=1, pitch_type="SL")
     ev = ScoutingTools(make_log(first + other), "A").run("drill_down", {"count_group": "first"})
     ff = find(ev, "drill_down", "count_group=first", "FF", "pitch_share")
     sl = find(ev, "drill_down", "count_group=first", "SL", "pitch_share")
@@ -219,6 +220,15 @@ def test_recent_change_uses_thirty_days_ending_on_last_date():
     ff = find(ev, "recent_change", "period=recent", "FF", "pitch_share")
     assert (sl.value, sl.n, sl.baseline) == (1.0, 4, 0.0)
     assert (ff.value, ff.baseline) == (0.0, 1.0)
+
+
+def test_recent_change_counts_back_from_the_pitchers_own_last_date():
+    log = make_log(rows_of(2, game_date="2026-02-01", pitch_type="FF")
+                   + rows_of(2, game_date="2026-03-20", pitch_type="SL")
+                   + rows_of(3, game_date="2026-07-01", pitch_type="CH", pitcher="B"))
+    ev = ScoutingTools(log, "A").run("recent_change", {})
+    sl = find(ev, "recent_change", "period=recent", "SL", "pitch_share")
+    assert (sl.value, sl.n) == (1.0, 2)
 
 
 def test_pitch_result_rates():

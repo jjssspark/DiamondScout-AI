@@ -24,9 +24,20 @@ def test_empty_baseline():
 
 
 def test_exactly_ten_points_is_key_both_directions():
+    # 구간 하한 약 +0.004, 상한 약 -0.032라 0을 포함하지 않는다(손계산)
     assert compare_share(30, 100, 100, 500)["level"] == "key"   # 0.30 - 0.20
     assert compare_share(10, 100, 100, 500)["level"] == "key"   # 0.10 - 0.20
     assert compare_share(29, 100, 100, 500)["level"] == "normal"
+
+
+@pytest.mark.parametrize("args,level", [
+    ((50, 100, 12, 30), "normal"),    # 차이 10%p지만 구간 약 -0.10~0.30이 0을 포함
+    ((55, 100, 45, 100), "normal"),   # 차이 10%p, 구간 약 -0.04~0.24
+    ((45, 100, 55, 100), "normal"),   # 음수 방향, 구간 약 -0.24~0.04
+    ((20, 100, 60, 100), "key"),      # -40%p, 구간이 0 아래
+])
+def test_interval_containing_zero_is_not_key(args, level):
+    assert compare_share(*args)["level"] == level
 
 
 def test_zero_n_does_not_raise():

@@ -40,6 +40,11 @@ def _is_clear_gap(hit: int, n: int, base_hit: int, base_n: int) -> bool:
     return gap * 100 >= round(KEY_DIFF * 100) * n * base_n
 
 
+def _excludes_zero(result: dict) -> bool:
+    # 0에 딱 닿은 구간은 0을 제외한 것이 아니다
+    return result["ci_low"] > 0 or result["ci_high"] < 0
+
+
 def compare_share(hit: int, n: int, base_hit: int, base_n: int) -> dict:
     """조건 안의 비율을 조건 밖(나머지 공)의 비율과 비교한다."""
     result = {"value": None, "n": n, "baseline": None, "diff": None,
@@ -57,6 +62,6 @@ def compare_share(hit: int, n: int, base_hit: int, base_n: int) -> dict:
     if result["level"] == "normal":
         if base_n < MIN_N:
             result["level"] = "reference"
-        elif _is_clear_gap(hit, n, base_hit, base_n):
+        elif _is_clear_gap(hit, n, base_hit, base_n) and _excludes_zero(result):
             result["level"] = "key"
     return result

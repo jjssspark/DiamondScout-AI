@@ -163,6 +163,7 @@ class ScoutingTools:
         return self._split_shares("drill_down", condition, mask, frame)
 
     def _recent_change(self) -> list[Evidence]:
+        # 투수 본인의 마지막 날짜 기준. 파일 전체 기준이면 한 달 쉰 투수는 최근 공이 없다
         dates = self._df["game_date"]
         mask = dates > dates.max() - pd.Timedelta(days=RECENT_DAYS)
         return self._split_shares("recent_change", "period=recent", mask)
