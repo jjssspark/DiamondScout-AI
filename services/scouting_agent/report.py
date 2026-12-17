@@ -113,6 +113,14 @@ def describe(e: Evidence) -> str:
     return f"{_subject(e)}이 {_pct(e.value)}로, {compare} {_basis(e)}."
 
 
+def table_cells(e: Evidence) -> tuple[str, str, str, str]:
+    """근거 표 한 줄: 내용, 공 개수, 값, 비교 기준."""
+    if e.metric == "speed_kmh":
+        return f"{pitch_label_kr(e.pitch_type)} 평균 구속", f"{e.n:,}구", f"{e.value:.1f}km/h", ""
+    base = f"{_base_word(e)} {_pct(e.baseline)}" if e.baseline is not None else ""
+    return _subject(e), f"{e.n:,}구", _pct(e.value), base
+
+
 def _top_sentence(e: Evidence) -> str:
     label = pitch_label_kr(e.pitch_type)
     return f"{_scope(e, top=True)} 가장 많이 던지는 공은 {label}({_pct(e.value)}, {e.n}구 기준)입니다."
@@ -214,7 +222,7 @@ def _careful_section(evidence: list[Evidence]) -> list[Sentence]:
 
 def _reference_section(evidence: list[Evidence]) -> list[Sentence]:
     refs = _by_gap([e for e in evidence if e.level == "reference"])[:MAX_REFERENCE]
-    return [_sentence(e, describe(e) + " 표본이 작아 참고만 하세요.") for e in refs]
+    return [_sentence(e) for e in refs]
 
 
 def _notice(evidence: list[Evidence], total: int) -> str:

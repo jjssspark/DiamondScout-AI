@@ -115,7 +115,7 @@ def test_reference_only_in_reference_section_and_excluded_nowhere():
     assert cited[REF] == {"E1"}
     assert all("E1" not in ids for name, ids in cited.items() if name != REF)
     assert all("E2" not in ids for ids in cited.values())
-    assert "작" in texts(report, REF)[0]  # 표본이 작다는 말
+    assert "60구 기준" in texts(report, REF)[0]  # 공이 적다는 안내는 화면이 섹션마다 한 번 붙인다
 
 
 def test_reference_section_capped_at_ten_largest_first():

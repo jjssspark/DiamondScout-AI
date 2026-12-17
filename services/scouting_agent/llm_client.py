@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 import requests
 
 OLLAMA_HOST = os.environ.get("OLLAMA_HOST", "http://localhost:11434")
+AGENT_MODEL = "openai/gpt-oss-120b"  # 도구 선택 시험 20문항 중 20개 (output/metrics/tool_selection_v2.xlsx)
 GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
 
 
@@ -92,6 +93,11 @@ class LLMClient:
         except (KeyError, IndexError, TypeError, ValueError, AttributeError) as exc:
             raise LLMError(f"{self.backend} 응답을 해석하지 못함: {exc}") from exc
         return LLMReply(text, calls)
+
+
+def groq_from_env() -> LLMClient | None:
+    """키가 없으면 None. 그러면 에이전트는 LLM 없이 기본 리포트를 낸다."""
+    return LLMClient("groq", AGENT_MODEL) if os.environ.get("GROQ_API_KEY") else None
 
 
 def _raise_rate_limit(backend: str, retry_after: str) -> None:

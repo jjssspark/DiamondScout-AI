@@ -221,3 +221,27 @@ def test_tool_call_rejected_by_server_uses_a_turn_and_continues(log):
     assert run(llm, log)[-1].source == "agent"
     llm = FakeLLM([LLMToolCallError("선택지에 없음")] * 5 + [GOOD_REPORT])
     assert run(llm, log)[-1].source == "agent" and llm.tool_rounds == 5
+
+
+def test_fallback_reason_is_shown(log):
+    out = run(FakeLLM([NO_MORE, WRONG_NUMBER_REPORT, WRONG_NUMBER_REPORT]), log)
+    assert "계산과 맞지 않아" in out[-2].message
+
+
+def test_bad_call_message_is_plain(log):
+    out = run(FakeLLM([tool_reply("run_sql"), NO_MORE, GOOD_REPORT]), log)
+    assert out[1].message == "추가 조사: 할 수 없는 조사라 건너뜀"
+
+
+def test_only_a_few_reference_findings_are_sent():
+    llm = FakeLLM([NO_MORE, GOOD_REPORT, GOOD_REPORT])
+    run(llm, make_log(60))  # 상황마다 60구라 모두 참고용
+    assert 0 < llm.prompts[0].count("[참고]") <= 4
+
+
+@pytest.mark.parametrize("error, message", [(LLMRateLimitError("groq 사용 한도 초과", 864), "무료 AI 사용 한도"),
+                                            (LLMError("groq 호출 실패"), "AI를 쓸 수 없어")])
+def test_failure_reason_is_shown_and_logged(log, caplog, error, message):
+    out = run(FakeLLM([error]), log)
+    assert message in out[-2].message
+    assert str(error) in caplog.text and NAME not in caplog.text

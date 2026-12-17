@@ -5,6 +5,7 @@ LLM이 없거나 실패하면(무료 한도 초과 포함) 지금까지 모은 �
 
 import copy
 import json
+import logging
 import time
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
@@ -19,12 +20,15 @@ from services.scouting_agent.tools import ScoutingTools
 from services.scouting_agent.verifier import find_number_errors
 from services.scouting_service import pitch_label_kr
 
+logger = logging.getLogger(__name__)
+
 MAX_DRILLS = 5
 MAX_WRITES = 2  # 처음 한 번 + 다시 쓰기 한 번
 TIME_LIMIT_SECONDS = 60
+MAX_REFERENCE_FINDINGS = 4
 FINDINGS_PER_DRILL = 4  # 무료 한도의 분당 토큰이 적어서 조사 하나에 몇 줄만 보낸다
 
-BAD_CALL = "잘못된 요청"
+BAD_CALL = "할 수 없는 조사라 건너뜀"
 PITCH_ARGS = {"pitch_result": "pitch_type", "sequence_tendency": "previous_pitch"}
 
 DRILL_PROMPT = (
@@ -85,14 +89,17 @@ class ScoutingAgent:
                 for drill in self._investigate(tools, base, total, deadline):
                     evidence += [e for e in drill.evidence if e not in evidence]
                     drills.append(drill)
-                    yield Step(f"추가 조사: {drill.label}" + (" (실패)" if drill.error else ""), drill.evidence)
+                    yield Step(f"추가 조사: {drill.label}", drill.evidence)
                 yield Step("리포트를 쓰고 있습니다.", [])
                 report = self._write(base, drills, evidence, total, deadline)
                 if report:
                     yield report
                     return
-            except LLMError:
-                yield Step("AI를 쓸 수 없어 기본 리포트로 보여드립니다.", [])
+                yield Step("AI가 쓴 글이 계산과 맞지 않아 기본 리포트로 보여드립니다.", [])
+            except LLMError as exc:
+                logger.warning("기본 리포트로 대체: %s", exc)
+                reason = "무료 AI 사용 한도에 걸려" if isinstance(exc, LLMRateLimitError) else "AI를 쓸 수 없어"
+                yield Step(f"{reason} 기본 리포트로 보여드립니다.", [])
         yield build_basic_report(evidence, total)
 
     def _chat(self, system: str, user: str, deadline: float, tools: list[dict] | None = None) -> LLMReply:
@@ -195,6 +202,8 @@ def _findings(base: list[Evidence], drills: list[_Drill], total: int) -> str:
     lines = [f"이 투수의 투구 {total}구를 분석한 결과"]
     seen = set()
     for name, sentences in build_basic_report(base, total).sections.items():
+        if name == REFERENCE:
+            sentences = sentences[:MAX_REFERENCE_FINDINGS]
         fresh = [s for s in sentences if s.evidence_ids not in seen]
         seen |= {s.evidence_ids for s in fresh}
         if fresh:
