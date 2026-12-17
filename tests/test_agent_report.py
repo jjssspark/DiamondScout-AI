@@ -391,9 +391,32 @@ def test_quantities_spelled_in_words_are_errors(report_with, text):
     assert find_number_errors(report_with(text, ["E1"]))
 
 
-@pytest.mark.parametrize("text", ["한 번 더 던집니다.", "두 구종을 섞어 던집니다.", "프로 선수입니다."])
+@pytest.mark.parametrize("text", [
+    "여든 퍼센트입니다.", "여든 프로입니다.", "서른 퍼센트입니다.", "스물 프로입니다.", "스무 프로입니다.",
+    "열여섯 번 중 열두 번 던집니다.", "열 중 여덟 던집니다.", "마흔 퍼센트입니다.", "쉰 프로입니다.",
+    "예순 퍼센트입니다.", "일흔 프로입니다.", "아흔 퍼센트입니다.", "스물한 퍼센트입니다.",
+    "서른다섯 프로입니다.", "열하나 퍼센트입니다.", "열둘 프로입니다.", "아흔아홉 퍼센트입니다.",
+    "스물 한 개 중 열 개입니다.", "열 중 여덟이 슬라이더입니다.",
+    "반반입니다.", "한 배 반 많습니다.", "열두 배 높습니다.",
+])
+def test_native_korean_number_words_are_errors(report_with, text):
+    assert find_number_errors(report_with(text, ["E1"]))
+
+
+@pytest.mark.parametrize("text", [
+    "한 번 더 던집니다.", "두 구종을 섞어 던집니다.", "프로 선수입니다.", "세 번째 공입니다.",
+    "이 중 슬라이더가 많습니다.", "경기 중 가장 많이 던집니다.", "카운트 중 가장 많이 던집니다.",
+    "한가운데로 던집니다.", "반대로 던집니다.", "열세인 카운트입니다.",
+])
 def test_ordinary_words_pass(report_with, text):
     assert find_number_errors(report_with(text, ["E1"])) == []
+
+
+def test_comma_before_one_digit_is_a_decimal_comma_not_a_thousands_comma(report_with):
+    assert find_number_errors(report_with("120,0구입니다.", ["E1"])) == []   # 120.0으로 읽고 n=120이 참
+    big = [ev("E1", n=1200)]
+    assert find_number_errors(report_of(big, GLANCE, "120,0구입니다.", ["E1"]))  # 120.0은 1200이 아님
+    assert find_number_errors(report_with("1,2,3구입니다.", ["E1"]))
 
 
 # ---- 처음부터 끝까지 ----
