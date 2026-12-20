@@ -355,3 +355,10 @@ function render() {
 }
 
 render();
+
+// 한 번 열면 앱 파일을 저장해 두어 경기장에서 인터넷이 끊겨도 열린다
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.register("./sw.js").catch(() => {
+    setUi({ message: "오프라인 준비를 못 했습니다. 인터넷이 될 때 한 번 더 열어 주세요", isError: true });
+  });
+}
