@@ -228,7 +228,7 @@ def build_agent_report_tab(agent: ScoutingAgent) -> None:
             print_kind = gr.Radio([SCOUT_KIND, FEEDBACK_KIND], value=SCOUT_KIND, label="종류", scale=3)
             print_day = gr.Dropdown(label="돌아볼 경기 날짜", choices=[], visible=False, scale=2)
             print_btn = gr.Button("인쇄용 파일 받기", scale=2)
-        print_file = gr.File(label="인쇄용 파일", interactive=False)
+        print_file = gr.File(label="인쇄용 파일", interactive=False, elem_classes=["ar-print-file"])
         print_note = gr.HTML()
 
     def make_print(log, name, kind, day):
