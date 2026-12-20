@@ -1,0 +1,44 @@
+name: 터치 기록 화면 배포
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "recorder/**"
+      - ".github/workflows/recorder-pages.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+      - name: 시험 파일 빼고 복사
+        run: |
+          mkdir -p _site
+          cp -r recorder/. _site/
+          rm -rf _site/tests
+          sed -i "s/ds-recorder-v1/ds-recorder-${GITHUB_SHA::7}/" _site/sw.js
+          grep -q "ds-recorder-${GITHUB_SHA::7}" _site/sw.js
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
+      - name: Upload Artifact
+        uses: actions/upload-pages-artifact@v4
+        with:
+          path: _site
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
