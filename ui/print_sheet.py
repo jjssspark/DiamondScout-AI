@@ -41,7 +41,8 @@ td.dim { color: #9e9e9e; }
 .legend { margin: 8px 0 0; padding-left: 18px; }
 .legend .box { display: inline-block; width: 22px; height: 11px; border: 1px solid #555;
                vertical-align: middle; margin-right: 4px; }
-.memo { border: 1px solid #555; height: 42mm; margin-top: 4px; padding: 3px 5px; color: #777; }
+.memo { border: 1px solid #555; height: 90mm; margin-top: 4px; padding: 3px 5px; color: #777; }
+@media screen { body { max-width: 186mm; margin: 12mm auto; } }
 """
 
 
