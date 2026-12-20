@@ -319,7 +319,9 @@ def main() -> None:
     for line in summary:
         print(line["항목"], "=>", line["결과"])
     if len(cache) == len(roster):
-        write_blind_files({p: (a_reports[p], _from_json(cache[p]["report"])) for p in cache})
+        # 기본 리포트로 바뀐 C는 A와 같은 글이라 비교할 거리가 없어 뺀다
+        agent_made = {p: _from_json(cache[p]["report"]) for p in cache}
+        write_blind_files({p: (a_reports[p], r) for p, r in agent_made.items() if r.source == "agent"})
 
 
 if __name__ == "__main__":
