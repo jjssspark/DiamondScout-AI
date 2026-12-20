@@ -1,3 +1,5 @@
+import dataclasses
+import os
 import shutil
 
 import pytest
@@ -8,8 +10,8 @@ from services.scouting_agent.llm_client import groq_from_env
 from services.scouting_agent.pitch_log import load_pitch_log, write_template
 from services.scouting_agent.report import Report, Sentence
 from ui.agent_report import (
-    apply_pitch_names, make_report, open_log, read_upload, render_problems_html, render_report_html,
-    render_steps_html)
+    FEEDBACK_KIND, SCOUT_KIND, apply_pitch_names, make_print_file, make_report, open_log, read_upload,
+    render_problems_html, render_report_html, render_steps_html)
 
 SCRIPT = "<script>alert(1)</script>"
 
@@ -139,3 +141,37 @@ def test_finished_steps_do_not_say_writing():
             yield Report({}, [], "agent", "")
     html = list(make_report(Writer(), load_pitch_log(str(OUT_PATH)), PITCHER))[-1][0]
     assert "쓰고 있습니다" not in html and "완성했습니다" in html
+
+
+@pytest.fixture(scope="module")
+def sample_log():
+    return open_log(str(OUT_PATH))[0]
+
+
+def test_make_print_file_scout(sample_log):
+    path, note = make_print_file(sample_log, PITCHER, SCOUT_KIND, None, "2026-12-20")
+    assert path and os.path.exists(path) and note == ""
+
+
+def test_make_print_file_feedback_latest_day(sample_log):
+    last = sample_log.df["game_date"].max().strftime("%Y-%m-%d")
+    path, note = make_print_file(sample_log, PITCHER, FEEDBACK_KIND, last, "2026-12-20")
+    assert path and "투구 돌아보기" in open(path, encoding="utf-8").read() and note == ""
+
+
+def test_make_print_file_reports_reason(sample_log):
+    first = sample_log.df["game_date"].min()
+    one_day = dataclasses.replace(sample_log, df=sample_log.df[sample_log.df["game_date"] == first])
+    path, note = make_print_file(one_day, PITCHER, FEEDBACK_KIND, first.strftime("%Y-%m-%d"), "2026-12-20")
+    assert path is None and "앞선 경기" in note
+    assert make_print_file(one_day, PITCHER, SCOUT_KIND, None, "2026-12-20")[0]
+
+
+def test_make_print_file_without_log():
+    path, note = make_print_file(None, None, SCOUT_KIND, None, "2026-12-20")
+    assert path is None and "기록을 먼저" in note
+
+
+def test_make_print_file_feedback_without_day(sample_log):
+    path, note = make_print_file(sample_log, PITCHER, FEEDBACK_KIND, None, "2026-12-20")
+    assert path is None and "날짜" in note
