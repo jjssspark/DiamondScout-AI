@@ -4,11 +4,12 @@
 그 앞의 모든 날(평소)과 비교한다. LLM은 쓰지 않는다.
 """
 
+import math
 from dataclasses import dataclass
 
 import pandas as pd
 
-from services.scouting_agent.evidence import MIN_N, SOLID_N, _is_clear_gap, compare_share
+from services.scouting_agent.evidence import MIN_N, SOLID_N, Z_95, _is_clear_gap, compare_share
 from services.scouting_agent.pitch_log import PitchLog, count_group
 from services.scouting_service import pitch_label_kr
 
@@ -66,13 +67,25 @@ class Sheet:
     summary: list[str]
 
 
-def mark_cell(hit: int, n: int, base_hit: int, base_n: int, solid_n: int) -> str:
+def _adjusted_excludes_zero(hit: int, n: int, base_hit: int, base_n: int) -> bool:
+    # Agresti-Caffo: 양쪽에 성공 1, 실패 1을 더한다. 한쪽이 0%나 100%일 때 Wald 구간이
+    # 폭 0으로 줄어 작은 차이를 뚜렷하다고 보는 것을 막는다
+    p1, p2 = (hit + 1) / (n + 2), (base_hit + 1) / (base_n + 2)
+    half = Z_95 * math.sqrt(p1 * (1 - p1) / (n + 2) + p2 * (1 - p2) / (base_n + 2))
+    return abs(p1 - p2) > half
+
+
+def mark_cell(hit: int, n: int, base_hit: int, base_n: int, solid_n: int, adjust: bool = False) -> str:
+    """adjust=True(피드백용)는 보정한 구간을 쓴다. 상대 분석용은 1단계 리포트와 같은 식을 쓴다."""
     if n < MIN_N or base_n < MIN_N:
         return "dim"
     if not _is_clear_gap(hit, n, base_hit, base_n):
         return "none"
-    result = compare_share(hit, n, base_hit, base_n)
-    excludes_zero = result["ci_low"] > 0 or result["ci_high"] < 0
+    if adjust:
+        excludes_zero = _adjusted_excludes_zero(hit, n, base_hit, base_n)
+    else:
+        result = compare_share(hit, n, base_hit, base_n)
+        excludes_zero = result["ci_low"] > 0 or result["ci_high"] < 0
     return "strong" if n >= solid_n and excludes_zero else "weak"
 
 
@@ -106,7 +119,7 @@ def _with_column(df: pd.DataFrame, columns: list[str]) -> pd.DataFrame:
 
 
 def _row(label: str, inside: pd.DataFrame, base: pd.DataFrame,
-         columns: list[str], solid_n: int) -> Row:
+         columns: list[str], solid_n: int, adjust: bool = False) -> Row:
     n, base_n = len(inside), len(base)
     cells = {}
     for col in columns:
@@ -115,7 +128,7 @@ def _row(label: str, inside: pd.DataFrame, base: pd.DataFrame,
         if col == OTHER:
             mark = "dim" if n < MIN_N or base_n < MIN_N else "none"
         else:
-            mark = mark_cell(hit, n, base_hit, base_n, solid_n)
+            mark = mark_cell(hit, n, base_hit, base_n, solid_n, adjust)
         cells[col] = Cell(hit / n if n else None, base_hit / base_n if base_n else None, mark)
     return Row(label, n, base_n, cells)
 
@@ -215,10 +228,11 @@ def build_feedback_sheet(log: PitchLog, pitcher: str, day: str) -> Sheet:
     if len(usual) < MIN_N:
         raise SheetError(f"평소 기록이 {MIN_N}구보다 적어({len(usual)}구) 비교할 수 없습니다.")
     has_speed = "speed_kmh" in log.available
-    count_rows = [_row(label, today[today["group"] == g], usual[usual["group"] == g], columns, MIN_N)
+    count_rows = [_row(label, today[today["group"] == g], usual[usual["group"] == g], columns, MIN_N,
+                       adjust=True)
                   for g, label in COUNT_ROWS]
     stand_rows = [_row(label, today[today["batter_stand"] == s], usual[usual["batter_stand"] == s],
-                       columns, MIN_N) for s, label in STAND_ROWS]
+                       columns, MIN_N, adjust=True) for s, label in STAND_ROWS]
     return Sheet("feedback", pitcher, columns, count_rows, stand_rows,
                  _mix_rows(today, usual, columns, has_speed), has_speed, len(today), len(usual),
                  day, len(usual_days), _feedback_summary(count_rows + stand_rows, len(today)))

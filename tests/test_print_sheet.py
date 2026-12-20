@@ -187,3 +187,18 @@ def test_summary_scout():
     sheet = build_scout_sheet(make_log(first + rest), "A")
     assert "초구에는 포심 패스트볼이 다른 카운트보다 많음 (70%, 다른 카운트 30%)" in sheet.summary
     assert build_scout_sheet(make_log(rows_of(40)), "A").summary == ["뚜렷한 차이는 없음"]
+
+
+def test_feedback_zero_share_is_not_strong():
+    # 0/30 vs 4/30: 한쪽이 0%면 Wald 구간이 너무 좁아진다. 피드백용은 보정한 구간을 쓴다
+    assert mark_cell(0, 30, 4, 30, 30) == "strong"
+    assert mark_cell(0, 30, 4, 30, 30, adjust=True) == "weak"
+    assert mark_cell(21, 60, 15, 100, 30, adjust=True) == "strong"
+    assert mark_cell(70, 100, 30, 100, 30, adjust=True) == "strong"
+
+
+def test_feedback_sheet_uses_adjusted_interval():
+    usual = rows_of(26, game_date=D1) + rows_of(4, game_date=D1, pitch_type="CU")
+    log = make_log(usual + rows_of(30, game_date=D3))
+    cell = row(build_feedback_sheet(log, "A", D3).count_rows, "같은 카운트").cells["CU"]
+    assert (cell.value, cell.mark) == (0.0, "weak")
