@@ -26,6 +26,12 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v6
+      - name: Node 준비
+        uses: actions/setup-node@v7
+        with:
+          node-version: "22.x"
+      - name: 계산·저장 시험
+        run: node --test "recorder/tests/*.test.mjs"
       - name: 시험 파일 빼고 복사
         run: |
           mkdir -p _site

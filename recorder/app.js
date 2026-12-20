@@ -37,6 +37,11 @@ let ui = {
   leaveWarning: false,
 };
 
+// 경기를 열거나 나갈 때 앞 경기에서 남은 입력 상태(구속, 더 보기 등)를 지운다
+const FRESH_RECORD = {
+  pickedCode: null, zoneFor: null, speed: null, showMore: false, detailsOpen: false, leaveWarning: false,
+};
+
 function setUi(patch) {
   ui = { ...ui, ...patch };
   render();
@@ -130,7 +135,7 @@ function gameCard(game) {
         button("취소", () => setUi({ confirmDelete: null }), "quiet")),
     ]
     : el("div", { class: "row" },
-      button("열기", () => setUi({ screen: "record", game, pickedCode: null, zoneFor: null, message: "", isError: false }), "primary"),
+      button("열기", () => setUi({ ...FRESH_RECORD, screen: "record", game, message: "", isError: false }), "primary"),
       button("내보내기", () => exportGame(game)),
       button("지우기", () => setUi({ confirmDelete: game.id }), "danger"));
   return el("div", { class: "game-card" },
@@ -182,7 +187,7 @@ function renderSetup() {
       });
       persist(game);
       setUi({
-        screen: "record", game, draft: null, pickedCode: null, zoneFor: null, speed: null,
+        ...FRESH_RECORD, screen: "record", game, draft: null,
         message: "타자 좌/우를 고르세요", isError: false,
       });
     } catch (error) {
@@ -283,12 +288,15 @@ function moreOptions(state) {
   const speedInput = el("input", {
     type: "number", id: "speed", inputMode: "decimal", min: 1, step: "0.1",
     value: ui.speed ?? "", placeholder: "예: 145",
-    onchange: (e) => {
+    // 적는 동안 다시 그리지 않는다. 다시 그리면 바로 누른 구종 버튼이 사라져 첫 탭이 먹히지 않는다
+    oninput: (e) => {
       const text = e.target.value.trim();
       const value = Number(text);
-      if (text === "") setUi({ speed: null });
-      else if (Number.isFinite(value) && value > 0) setUi({ speed: value, message: "", isError: false });
-      else setUi({ message: "구속은 0보다 큰 숫자여야 합니다", isError: true });
+      ui = { ...ui, speed: text !== "" && Number.isFinite(value) && value > 0 ? value : null };
+    },
+    onchange: (e) => {
+      const text = e.target.value.trim();
+      if (text !== "" && ui.speed === null) setUi({ message: "구속은 0보다 큰 숫자여야 합니다", isError: true });
     },
   });
   const nameInput = el("input", { type: "text", id: "new-pitcher", list: "pitcher-names", autocomplete: "off" });
@@ -327,7 +335,7 @@ function leaveRecord(force = false) {
     return;
   }
   saveErrorBar.hidden = true;
-  setUi({ screen: "list", game: null, leaveWarning: false, message: "", isError: false });
+  setUi({ ...FRESH_RECORD, screen: "list", game: null, message: "", isError: false });
 }
 
 function leaveWarningPanel() {

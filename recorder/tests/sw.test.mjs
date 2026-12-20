@@ -16,3 +16,10 @@ test("deploy stamps cache name with commit", () => {
   assert.match(workflow, /GITHUB_SHA/);
   assert.match(workflow, /_site\/sw\.js/);
 });
+
+test("deploy runs node tests before upload", () => {
+  const testAt = workflow.indexOf('node --test "recorder/tests/*.test.mjs"');
+  assert.ok(testAt > 0);
+  assert.ok(testAt < workflow.indexOf("upload-pages-artifact"));
+  assert.match(workflow, /actions\/setup-node@v7/);
+});
