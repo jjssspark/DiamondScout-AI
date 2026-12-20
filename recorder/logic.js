@@ -65,9 +65,13 @@ function endAtBat(state) {
   return { ...state, inAtBat: false, stand: null, balls: 0, strikes: 0 };
 }
 
-function addOuts(state, delta) {
+function addOuts(state, delta, startInning) {
   const outs = state.outs + delta;
-  if (outs < 0) throw new Error("아웃은 0보다 작을 수 없습니다");
+  if (outs < 0) {
+    // 낫아웃처럼 이닝이 넘어간 뒤에 아웃을 빼면 앞 이닝으로 돌아간다
+    if (state.inning <= startInning || outs < -OUTS_PER_INNING) throw new Error("아웃은 0보다 작을 수 없습니다");
+    return { ...state, inning: state.inning - 1, outs: OUTS_PER_INNING + outs };
+  }
   if (outs < OUTS_PER_INNING) return { ...state, outs };
   // 이닝이 바뀌면 타석도 끝낸다. 같은 타자가 다음 이닝에 나오면 좌/우를 다시 누른다
   return endAtBat({ ...state, outs: 0, inning: state.inning + 1 });
@@ -94,12 +98,12 @@ function applyResult(state, result) {
   }
   if (result === "루킹" || result === "헛스윙") {
     const strikes = state.strikes + 1;
-    return strikes >= 3 ? addOuts(endAtBat(state), 1) : { ...state, strikes };
+    return strikes >= 3 ? addOuts(endAtBat(state), 1, Infinity) : { ...state, strikes };
   }
   if (result === "파울") {
     return { ...state, strikes: Math.min(state.strikes + 1, 2) };
   }
-  if (result === "아웃") return addOuts(endAtBat(state), 1);
+  if (result === "아웃") return addOuts(endAtBat(state), 1, Infinity);
   return endAtBat(state); // 안타, 장타, 사구
 }
 
@@ -137,7 +141,7 @@ function step(state, event, game, rows) {
     }
     case "outs":
       if (!Number.isInteger(event.delta)) throw new Error("아웃 고치기 값이 잘못됐습니다");
-      return addOuts(state, event.delta);
+      return addOuts(state, event.delta, game.startInning);
     case "runners":
       if (!RUNNER_VALUES.includes(event.value)) throw new Error("주자는 있음 또는 없음입니다");
       return { ...state, runners: event.value };

@@ -31,6 +31,8 @@ jobs:
           mkdir -p _site
           cp -r recorder/. _site/
           rm -rf _site/tests
+          sed -i "s/ds-recorder-v1/ds-recorder-${GITHUB_SHA::7}/" _site/sw.js
+          grep -q "ds-recorder-${GITHUB_SHA::7}" _site/sw.js
       - name: Setup Pages
         uses: actions/configure-pages@v5
       - name: Upload Artifact

@@ -34,6 +34,7 @@ let ui = {
   confirmDelete: null,
   detailsOpen: false,
   draft: null,
+  leaveWarning: false,
 };
 
 function setUi(patch) {
@@ -318,6 +319,28 @@ function moreOptions(state) {
     })));
 }
 
+// 저장이 안 된 채 목록으로 가면 목록은 저장소에서 다시 읽으므로 기록이 사라진다. 나가기 전에 한 번 더 저장해 본다
+function leaveRecord(force = false) {
+  if (!force && !saveGame(store, ui.game)) {
+    saveErrorBar.hidden = false;
+    setUi({ leaveWarning: true });
+    return;
+  }
+  saveErrorBar.hidden = true;
+  setUi({ screen: "list", game: null, leaveWarning: false, message: "", isError: false });
+}
+
+function leaveWarningPanel() {
+  if (!ui.leaveWarning) return null;
+  return el("section", { class: "panel", role: "alert" },
+    el("p", { class: "prompt error" }, "저장되지 않은 기록이 있습니다. 목록으로 가면 사라집니다. 먼저 내보내기를 누르세요."),
+    el("div", { class: "row" },
+      button("내보내기", () => exportGame(ui.game), "primary"),
+      button("계속 기록", () => setUi({ leaveWarning: false }), "quiet")),
+    el("div", { class: "row", style: "margin-top:8px" },
+      button("그래도 목록으로", () => leaveRecord(true), "danger")));
+}
+
 function onUndo() {
   if (ui.pickedCode) {
     setUi({ pickedCode: null, message: "구종 고르기를 취소했습니다", isError: false });
@@ -336,6 +359,7 @@ function renderRecord() {
   const { rows, state } = replay(ui.game);
   return [
     scoreboard(state),
+    leaveWarningPanel(),
     promptLine(),
     zonePanel(),
     actionPanel(state),
@@ -345,7 +369,7 @@ function renderRecord() {
       el("div", { class: "row" },
         button("되돌리기", onUndo, "danger"),
         button("내보내기", () => exportGame(ui.game)),
-        button("목록", () => setUi({ screen: "list", game: null, message: "", isError: false }), "quiet"))),
+        button("목록", () => leaveRecord(), "quiet"))),
   ];
 }
 

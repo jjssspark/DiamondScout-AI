@@ -179,3 +179,20 @@ test("start inning is used", () => {
   const g = newGame({ id: "x", date: "2026-05-03", pitcher: "Kim", startInning: 5 });
   assert.equal(replay(g).state.inning, 5);
 });
+
+test("out minus after inning roll returns to previous inning", () => {
+  // 2아웃에서 삼진인데 낫아웃으로 타자가 살아남: 아웃 −1로 맞춘다
+  const k = [batter(), pitch("루킹"), pitch("루킹"), pitch("루킹")];
+  const rolled = play(start(), [batter(), pitch("아웃"), batter(), pitch("아웃"), ...k]);
+  assert.equal(replay(rolled).state.inning, 2);
+  const fixed = play(rolled, [{ type: "outs", delta: -1 }, batter("L"), pitch("볼")]);
+  const { state, rows } = replay(fixed);
+  assert.equal(state.inning, 1);
+  assert.equal(state.outs, 2);
+  assert.equal(rows.at(-1).inning, 1);
+});
+
+test("out minus cannot go before start inning", () => {
+  const g = newGame({ id: "x", date: "2026-05-03", pitcher: "Kim", startInning: 3 });
+  assert.throws(() => addEvent(g, { type: "outs", delta: -1 }), /아웃/);
+});
