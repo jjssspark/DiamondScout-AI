@@ -23,6 +23,7 @@ from services.scouting_service import PITCH_LABEL_KR
 from ui.print_sheet import write_sheet_file
 
 SESSION_SECONDS = 60 * 60  # 올린 기록을 메모리에 두는 시간
+RECORDER_URL = "https://jjssspark.github.io/DiamondScout-AI/"
 LEVEL_WORDS = {"key": "뚜렷함", "normal": "보통", "reference": "참고만"}
 SOURCE_WORDS = {"agent": "AI가 조사하고 쓴 리포트", "basic": "기본 분석 리포트"}
 
@@ -188,7 +189,8 @@ def build_agent_report_tab(agent: ScoutingAgent) -> None:
     unknown_state = gr.State([])
 
     gr.Markdown("상대 투수의 투구 기록을 올리면 경기 전에 볼 리포트를 만듭니다. 숫자는 코드가 계산하고, "
-                "AI는 더 조사할 것을 고르고 문장을 씁니다.")
+                "AI는 더 조사할 것을 고르고 문장을 씁니다. "
+                f"경기 중 기록은 휴대폰에서 [터치 기록 화면]({RECORDER_URL})으로 남기고, 내보낸 CSV를 그대로 올리면 됩니다.")
     with gr.Row(elem_classes=["ar-input"]):
         upload = gr.File(label="투구 기록 (CSV, 엑셀)", file_types=[".csv", ".xlsx"], height=140, scale=3)
         with gr.Column(scale=2, min_width=240):
