@@ -29,7 +29,7 @@ OLLAMA_TIMEOUT_SECONDS = 25
 # 티어 hosted LLM을 대신 쓴다(ADR-0002 후속 결정 — 로컬 우선은 유지하되 배포판만 예외).
 LLM_BACKEND = os.environ.get("LLM_BACKEND", "ollama")
 GROQ_API_KEY = os.environ.get("GROQ_API_KEY", "")
-GROQ_MODEL = os.environ.get("GROQ_MODEL", "llama-3.1-8b-instant")
+GROQ_MODEL = os.environ.get("GROQ_MODEL", "openai/gpt-oss-20b")
 GROQ_TIMEOUT_SECONDS = 25
 
 KNOWN_PITCH_LABELS = ["FF", "SI", "SL", "CH", "ST", "FC", "CU", "FS", "KC", "SV", "OTHER"]
@@ -369,6 +369,7 @@ class CoachAgent:
             "대화하는 코치다.\n\n"
             "[대화 원칙]\n"
             "- 사용자의 질문에 먼저 답한다.\n"
+            "- [근거]에 없는 사실(날씨, 부상, 컨디션, 구속, 제구 등)은 지어내지 않는다. 물어보면 자료에 없다고 말한다.\n"
             "- 같은 답변을 반복하지 않는다.\n"
             "- 사용자가 불만을 말하면 인정하고 다른 각도로 설명한다.\n"
             "- 답변은 3~6문장.\n"

@@ -30,6 +30,9 @@ from services.scouting_service import (
     get_batter_display,
     pitch_label_kr,
 )
+from services.scouting_agent.agent import ScoutingAgent
+from services.scouting_agent.llm_client import groq_from_env
+from ui.agent_report import build_agent_report_tab
 from ui.result_panel import (
     RISK_LABELS_KR,
     _risk_summary_line,
@@ -1267,6 +1270,12 @@ with gr.Blocks(title="DiamondScout AI", css=CUSTOM_CSS, head=SCENE_HEAD) as demo
                 btn.click(fn=lambda q=question: q, outputs=[b_chat_input]).then(
                     fn=handle_chat, inputs=[b_chat_input, b_chatbot, b_result_state], outputs=[b_chatbot, b_chat_input],
                 )
+
+        # ------------------------------------------------------------------
+        # 전력분석 리포트
+        # ------------------------------------------------------------------
+        with gr.Tab("📋 전력분석 리포트"):
+            build_agent_report_tab(ScoutingAgent(groq_from_env()))
 
     landing_start_btn.click(
         fn=lambda: (gr.Column(visible=False), gr.Tabs(visible=True), gr.Group(visible=True)),

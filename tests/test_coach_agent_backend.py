@@ -89,3 +89,14 @@ class TestCallGroq:
         with patch.object(coach_agent_module.requests, "post", return_value=mock_response):
             with pytest.raises(ValueError, match="Groq 응답이 비어 있음"):
                 agent._call_groq("프롬프트")
+
+
+def test_default_groq_model_is_not_the_retired_one():
+    """llama-3.1-8b-instant는 2026-08-16에 종료돼, 기본값으로 두면 배포판 Q&A가 항상 규칙 기반으로 떨어진다."""
+    source = open(coach_agent_module.__file__, encoding="utf-8").read()
+    assert 'os.environ.get("GROQ_MODEL", "openai/gpt-oss-20b")' in source
+
+
+def test_prompt_forbids_facts_outside_evidence():
+    prompt = CoachAgent()._build_prompt("오늘 이 타자 컨디션 어때?", FOCUS, EVIDENCE, CONV_STATE)
+    assert "[근거]에 없는 사실" in prompt

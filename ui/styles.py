@@ -428,4 +428,59 @@ body {
 .gradio-container .ds-scene-group { order: 99 !important; }
 .ds-scene-slot { width: 100%; }
 .ds-scene-slot .ds-scene-group { order: 0 !important; width: 100%; }
+
+/* ===== 전력분석 리포트 탭 ===== */
+.ar-privacy, .ar-privacy p { font-size: 14px !important; color: #6b6555 !important; }
+.ar-run { align-items: flex-end !important; }
+/* 인쇄 묶음: 브라우저가 다크 모드면 Gradio 라디오 라벨이 어두운 배경을 쓰는데 글자는 위에서 남색으로
+   고정돼 안 읽혔다. 이 묶음 안에서만 밝은 칸으로 고정한다 (Gradio 6.19 기준) */
+.ar-print {
+    --checkbox-label-background-fill: #f7f5ef !important;
+    --checkbox-label-background-fill-hover: #efeadc !important;
+    --checkbox-label-background-fill-selected: #ffffff !important;
+    --checkbox-label-text-color: #14203c !important;
+    --checkbox-label-text-color-selected: #14203c !important;
+    --checkbox-label-border-color: #e6e1d3 !important;
+}
+.ar-print label { background: #f7f5ef !important; color: #14203c !important; }
+.ar-print label:has(input:checked) { background: #ffffff !important; border-color: #c8102e !important; }
+.ar-print-file tr, .ar-print-file td, .ar-print-file table { background: #f7f5ef !important; color: #14203c !important; }
+.ar-print-file .download-link, .ar-print-file td a { color: #14203c !important; font-weight: 700; }
+.ar-note { padding: 12px 16px; border-left: 4px solid #14203c; background: #f7f5ef; border-radius: 0 10px 10px 0; }
+.ar-note-bad { border-left-color: #c8102e; }
+.ar-note ul { margin: 6px 0 0; padding-left: 20px; }
+.ar-steps ol { list-style: none; margin: 0; padding: 0 0 0 18px; border-left: 2px solid #e6e1d3; }
+.ar-steps li { position: relative; padding: 4px 0 10px; }
+.ar-steps li::before {
+    content: ""; position: absolute; left: -24px; top: 12px; width: 10px; height: 10px;
+    border-radius: 50%; background: #14203c;
+}
+.ar-steps li:last-child::before { background: #c8102e; }
+.ar-steps li span { display: block; font-size: 15px; color: #6b6555; }
+.ar-report { background: #ffffff; border: 1px solid #e6e1d3; border-radius: 16px; padding: 28px 32px; line-height: 1.65; }
+.ar-report header { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 16px; }
+.ar-report header h2 { font-size: 32px !important; margin: 0 8px 0 0 !important; overflow-wrap: anywhere; }
+.ar-tag { font-size: 14px; padding: 3px 12px; border-radius: 999px; border: 1px solid #c8102e; color: #c8102e !important; }
+.ar-tag-source { border-color: #14203c; color: #14203c !important; }
+.ar-section ul { margin: 0; padding-left: 20px; }
+.ar-section li { margin: 6px 0; overflow-wrap: anywhere; }
+.ar-section sup a { display: inline-block; padding: 0 3px; font-size: 12px; color: #c8102e; text-decoration: none; }
+.ar-section sup a:hover, .ar-section sup a:focus-visible { text-decoration: underline; }
+.ar-glance { background: #14203c; border-radius: 12px; padding: 18px 24px 20px; margin: 16px 0 8px; }
+.gradio-container .ar-glance h3 { color: #ffffff; margin-top: 0 !important; }
+.ar-glance li { color: #ffffff; font-size: 20px; font-weight: 600; }
+.ar-glance sup a { color: #ffc9d1; }
+/* contain: 표의 최소 너비가 페이지 전체를 넓히지 않고 표 안에서만 스크롤되게 한다 */
+.ar-table { overflow-x: auto; contain: inline-size; }
+.ar-table table { width: 100%; min-width: 620px; border-collapse: collapse; font-size: 15px; }
+.ar-table table, .ar-table th, .ar-table td { border: 0 !important; }
+.ar-table th, .ar-table td { text-align: left; padding: 7px 10px !important; border-bottom: 1px solid #e6e1d3 !important; }
+.ar-hint { margin: -6px 0 6px; font-size: 14px; color: #6b6555 !important; }
+.ar-table tr:target { background: #fdeef0; }
+.ar-report footer { margin-top: 20px; font-size: 14px; color: #6b6555; }
+@media (max-width: 640px) {
+    .ar-report { padding: 18px 16px; }
+    .ar-glance { padding: 14px 16px; }
+    .ar-glance li { font-size: 17px; }
+}
 """
